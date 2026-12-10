@@ -121,14 +121,14 @@ export function FileReviewPage({
 
   const [selectedNode, setSelectedNode] = useState("");
   const [leftReference, setLeftReference] = useState<RevisionReference>(
-    comparison
+    typeof comparison?.left === "number"
       ? { kind: "revision", revision: comparison.left }
-      : { kind: "have" },
+      : (comparison?.left ?? { kind: "have" }),
   );
   const [rightReference, setRightReference] = useState<RevisionReference>(
-    comparison
+    typeof comparison?.right === "number"
       ? { kind: "revision", revision: comparison.right }
-      : { kind: "workspace" },
+      : (comparison?.right ?? { kind: "workspace" }),
   );
   const [graphCursor, setGraphCursor] = useState<string>();
   const consumedGraphCursors = useRef(new Set<string>());

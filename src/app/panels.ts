@@ -1,6 +1,9 @@
 import { tFor } from "../shared/i18n";
 import type { MsgKey } from "../shared/i18n";
-import type { GlobalSearchTarget } from "../shared/contracts";
+import type {
+  GlobalSearchTarget,
+  RevisionReference,
+} from "../shared/contracts";
 
 /**
  * Every page title is a catalog key, never a translated string: the authoring
@@ -63,45 +66,80 @@ export function targetForPage(page: PageId, depot?: string, local?: string) {
     ? (local ?? depot)
     : (depot ?? local);
 }
-export interface RevisionComparison {
-  rightPath?: string;
-  left: number;
-  right: number;
+export interface ShelfComparison {
+  left: Extract<RevisionReference, { kind: "have" | "workspace" | "head" }>;
+  right: Extract<RevisionReference, { kind: "shelf" }>;
+  rightPath?: never;
+}
+export type RevisionComparison =
+  { left: number; right: number; rightPath?: string } | ShelfComparison;
+export function isShelfComparison(
+  value: RevisionComparison,
+): value is ShelfComparison {
+  return typeof value.right === "object" && value.right?.kind === "shelf";
 }
 export interface PanelTarget {
   comparison?: RevisionComparison;
   target: string;
   locked: boolean;
 }
+export function isDepotFilePath(path: unknown): path is string {
+  return (
+    typeof path === "string" &&
+    /^\/\/[^/]+\/.+/.test(path) &&
+    !/[\r\n\0]/.test(path) &&
+    !path.includes("...") &&
+    !path.endsWith("/")
+  );
+}
+function normalizeComparison(
+  value: RevisionComparison | undefined,
+  path: string,
+): RevisionComparison | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { left, right, rightPath } = value;
+  if (isShelfComparison(value)) {
+    const { kind } = value.left ?? {};
+    const { changeId } = value.right;
+    if (
+      !isDepotFilePath(path) ||
+      rightPath !== undefined ||
+      !["have", "workspace", "head"].includes(kind) ||
+      !Number.isSafeInteger(changeId) ||
+      changeId <= 0
+    )
+      return undefined;
+    return { left: { kind }, right: { kind: "shelf", changeId } };
+  }
+  if (
+    typeof left !== "number" ||
+    !Number.isSafeInteger(left) ||
+    left <= 0 ||
+    typeof right !== "number" ||
+    !Number.isSafeInteger(right) ||
+    right <= 0
+  )
+    return undefined;
+  if (rightPath) {
+    if (
+      !isDepotFilePath(rightPath) ||
+      /[#@*]/.test(rightPath) ||
+      (rightPath === path && left === right)
+    )
+      return undefined;
+    return { left, right, rightPath };
+  }
+  return right > left ? { left, right } : undefined;
+}
 export function normalizePanelTarget(value: unknown): PanelTarget {
   if (!value || typeof value !== "object") return { target: "", locked: false };
   const params = value as Partial<PanelTarget>;
+  const target = typeof params.target === "string" ? params.target : "";
+  const comparison = normalizeComparison(params.comparison, target);
   return {
-    target: typeof params.target === "string" ? params.target : "",
+    target,
     locked: params.locked === true,
-    ...(params.comparison &&
-    Number.isSafeInteger(params.comparison.left) &&
-    Number.isSafeInteger(params.comparison.right) &&
-    params.comparison.left > 0 &&
-    (params.comparison.rightPath
-      ? params.comparison.right > 0 &&
-        typeof params.comparison.rightPath === "string" &&
-        params.comparison.rightPath.startsWith("//") &&
-        !/[#@\r\n\0*]/.test(params.comparison.rightPath) &&
-        !params.comparison.rightPath.includes("...") &&
-        (params.comparison.rightPath !== params.target ||
-          params.comparison.right !== params.comparison.left)
-      : params.comparison.right > params.comparison.left)
-      ? {
-          comparison: {
-            ...(params.comparison.rightPath
-              ? { rightPath: params.comparison.rightPath }
-              : {}),
-            left: params.comparison.left,
-            right: params.comparison.right,
-          },
-        }
-      : {}),
+    ...(comparison ? { comparison } : {}),
   };
 }
 export const isMultiPage = (page: PageId): page is FilePageId =>
@@ -135,7 +173,11 @@ export function panelKind(id: string): PageId | undefined {
 export function reusablePanel<
   T extends { id: string; params?: Partial<PanelTarget> },
 >(panels: T[], kind: PageId, target?: string): T | undefined {
-  const matches = panels.filter((p) => panelKind(p.id) === kind);
+  const matches = panels.filter(
+    (p) =>
+      panelKind(p.id) === kind &&
+      !(kind === "diff" && target !== undefined && p.params?.comparison),
+  );
   return isMultiPage(kind)
     ? (matches.find(
         (p) => target !== undefined && p.params?.target === target,

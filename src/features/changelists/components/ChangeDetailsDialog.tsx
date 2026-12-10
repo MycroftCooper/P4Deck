@@ -8,6 +8,8 @@ import {
   useState,
 } from "react";
 import { Dialog, DialogNotice } from "../../../app/dialogs/Dialog";
+import { CommandExecutionContext } from "../../../app/shell/CommandContext";
+import { shelfFileTarget } from "../../../app/shell/commandPolicy";
 import { ArrowDownToLine } from "lucide-react";
 import { backend } from "../../../infrastructure/backend";
 import type {
@@ -149,6 +151,7 @@ function ChangeDetailsDialog({
   /** Only offered for a non-submitted CL whose shelved files are listed. */
   onUnshelveIntoNewChange?(detail: SubmittedChangeDetail): void;
 }) {
+  const execute = useContext(CommandExecutionContext);
   const [value, setValue] = useState<SubmittedChangeDetail>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -388,14 +391,36 @@ function ChangeDetailsDialog({
                           <td>
                             <span className="change-details-file-name">
                               <FileStatusIcon
-                                facts={{ scope: "revision" }}
+                                facts={{
+                                  scope: shelvedFiles ? "shelf" : "revision",
+                                }}
                                 zh={zh}
                               />
-                              <span
-                                title={`${name}${file.fileType ? ` · ${file.fileType}` : ""}`}
-                              >
-                                {name}
-                              </span>
+                              {shelvedFiles ? (
+                                <button
+                                  type="button"
+                                  className="link-button"
+                                  title={`${t("contextMenu.compare.with.base")} · ${file.depotPath}@=${value.changeId}`}
+                                  onClick={() => {
+                                    onClose();
+                                    execute(
+                                      "diff",
+                                      shelfFileTarget(
+                                        file.depotPath,
+                                        value.changeId,
+                                      ),
+                                    );
+                                  }}
+                                >
+                                  {name}
+                                </button>
+                              ) : (
+                                <span
+                                  title={`${name}${file.fileType ? ` · ${file.fileType}` : ""}`}
+                                >
+                                  {name}
+                                </span>
+                              )}
                             </span>
                           </td>
                           <td title={file.depotPath}>

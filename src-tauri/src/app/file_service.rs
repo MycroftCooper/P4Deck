@@ -562,8 +562,8 @@ impl FileService {
                 app,
             )
             .await?;
-        ensure_depot_listing_success(&dirs, "dirs")?;
-        ensure_depot_listing_success(&files, "files")?;
+        ensure_success_or_no_match(&dirs, "dirs")?;
+        ensure_success_or_no_match(&files, "files")?;
         let mut nodes = Vec::new();
         for value in json_values(&dirs) {
             if let Some(path) = value.get("dir").and_then(Value::as_str) {
@@ -877,8 +877,16 @@ impl FileService {
             .clone()
             .unwrap_or_else(|| Uuid::new_v4().to_string());
         let operation = self.runner.begin_operation_group(root_id.clone());
+        let has_shelf = matches!(request.left, RevisionReference::Shelf { .. })
+            || matches!(request.right, RevisionReference::Shelf { .. });
         let inspection = self
-            .inspect_review_file(&context, &request.scope.file_identity, &root_id, app)
+            .inspect_review_file(
+                &context,
+                &request.scope.file_identity,
+                has_shelf,
+                &root_id,
+                app,
+            )
             .await?;
         let mut operation_ids = inspection.operation_ids.clone();
         let left = self
@@ -897,7 +905,7 @@ impl FileService {
             .filter(|scope| scope.file_identity != request.scope.file_identity)
         {
             let value = self
-                .inspect_review_file(&context, &scope.file_identity, &root_id, app)
+                .inspect_review_file(&context, &scope.file_identity, false, &root_id, app)
                 .await?;
             operation_ids.extend(value.operation_ids.iter().cloned());
             Some(value)
@@ -920,8 +928,11 @@ impl FileService {
 
         let binary = left.metadata.binary || right.metadata.binary;
         let unsupported = left.unsupported || right.unsupported;
-        let reason = left.reason.clone().or(right.reason.clone());
         if binary || unsupported {
+            let reason = [&left, &right]
+                .into_iter()
+                .filter(|side| side.unsupported || side.metadata.binary)
+                .find_map(|side| side.reason.clone());
             let truncated = left.truncated || right.truncated;
             let result = DiffResult {
                 path: inspection.depot_path,
@@ -978,7 +989,7 @@ impl FileService {
             &left.metadata.label,
             &right.metadata.label,
         );
-        let identical = stats.additions == 0 && stats.deletions == 0;
+        let identical = left.exists == right.exists && stats.additions == 0 && stats.deletions == 0;
         let truncated = truncate_utf8(&mut unified, MAX_DIFF_BYTES);
         let result = DiffResult {
             path: inspection.depot_path,
@@ -1024,7 +1035,13 @@ impl FileService {
             .unwrap_or_else(|| Uuid::new_v4().to_string());
         let operation = self.runner.begin_operation_group(operation_id.clone());
         let inspection = self
-            .inspect_review_file(&context, &request.scope.file_identity, &operation_id, app)
+            .inspect_review_file(
+                &context,
+                &request.scope.file_identity,
+                true,
+                &operation_id,
+                app,
+            )
             .await?;
         let loaded = self
             .load_shelf_diff_side(
@@ -1045,7 +1062,7 @@ impl FileService {
             content: loaded.text,
             encoding: "UTF-8".into(),
             truncated: loaded.truncated,
-            unsupported: loaded.unsupported,
+            unsupported: loaded.unsupported || !loaded.exists,
             reason: loaded.reason,
             operation_ids,
         };
@@ -1230,6 +1247,7 @@ impl FileService {
         &self,
         context: &P4Context,
         identity: &str,
+        allow_shelf_only: bool,
         operation_root: &str,
         app: Option<&AppHandle>,
     ) -> Result<ReviewInspection, String> {
@@ -1248,32 +1266,47 @@ impl FileService {
                 app,
             )
             .await?;
-        ensure_success(&result, "fstat")?;
+        if allow_shelf_only {
+            // Another client's shelved add has no ordinary fstat record yet.
+            ensure_success_or_no_match(&result, "fstat")?;
+        } else {
+            ensure_success(&result, "fstat")?;
+        }
         let value = json_values(&result)
             .into_iter()
             .find(|value| value.get("depotFile").is_some())
+            .unwrap_or_default();
+        let depot_file = value.get("depotFile").and_then(Value::as_str);
+        let lookup = depot_file
+            .or_else(|| allow_shelf_only.then_some(identity))
             .ok_or("File is missing, unmapped, or not visible to this client")?;
-        let depot_path = crate::p4::history::decode_filespec(&text(&value, "depotFile"));
         let where_result = self
             .run_status(
                 context,
                 "where",
-                vec![escape_filespec_literal(&depot_path)],
+                vec![escape_review_filespec(lookup)],
                 Some(format!("{operation_root}:where")),
                 true,
                 app,
             )
             .await?;
-        let local_path = (where_result.exit_code == 0)
+        let mapping = (where_result.exit_code == 0)
             .then(|| {
-                json_values(&where_result).into_iter().find_map(|value| {
-                    value
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .map(crate::p4::history::decode_filespec)
-                })
+                json_values(&where_result)
+                    .into_iter()
+                    .find(|row| row.get("path").is_some() && row.get("unmap").is_none())
             })
-            .flatten();
+            .flatten()
+            .unwrap_or_default();
+        let depot_path = depot_file
+            .or_else(|| mapping.get("depotFile").and_then(Value::as_str))
+            .or_else(|| identity.starts_with("//").then_some(identity))
+            .map(crate::p4::history::decode_filespec)
+            .ok_or("File is missing, unmapped, or not visible to this client")?;
+        let local_path = mapping
+            .get("path")
+            .and_then(Value::as_str)
+            .map(crate::p4::history::decode_filespec);
         Ok(ReviewInspection {
             operation_ids: vec![result.operation_id, where_result.operation_id],
             depot_path,
@@ -1439,7 +1472,11 @@ impl FileService {
             return Err("Shelved revision requires a positive changelist ID".into());
         }
         let reference = RevisionReference::Shelf { change_id };
-        let path = escape_filespec_literal(&inspection.depot_path);
+        // Without the revision selector, fstat can omit the size of a shelved add.
+        let spec = format!(
+            "{}@={change_id}",
+            escape_filespec_literal(&inspection.depot_path)
+        );
         let metadata_result = self
             .run_status(
                 context,
@@ -1452,7 +1489,7 @@ impl FileService {
                     "-T".into(),
                     "depotFile,action,shelvedType,shelvedSize,shelvedDigest,type,fileSize,digest"
                         .into(),
-                    path.clone(),
+                    spec.clone(),
                 ],
                 Some(format!("{operation_id}:meta")),
                 true,
@@ -1469,7 +1506,8 @@ impl FileService {
             return Ok(missing_shelf_diff_side(reference, &inspection.depot_path));
         };
         let action = text(&value, "action").to_ascii_lowercase();
-        let deleted = matches!(action.as_str(), "delete" | "move/delete" | "purge");
+        let deleted = matches!(action.as_str(), "delete" | "move/delete");
+        let absent = deleted || action == "purge";
         let file_type = value
             .get("shelvedType")
             .or_else(|| value.get("type"))
@@ -1486,6 +1524,7 @@ impl FileService {
             .map(str::to_owned);
         let binary = file_type.as_deref().is_some_and(is_binary_file_type);
         let symlink = file_type.as_deref().is_some_and(is_symlink_file_type);
+        let text_delete = deleted && file_type.is_some() && !binary && !symlink;
         let metadata = DiffSide {
             reference: reference.clone(),
             label: reference_label(&reference, None),
@@ -1494,18 +1533,19 @@ impl FileService {
             file_type,
             size,
             digest: digest.clone(),
-            exists: !deleted,
+            exists: !absent,
             binary,
         };
-        if deleted || binary || symlink || size.is_some_and(|value| value > max_text_bytes) {
+        if absent || binary || symlink || size.is_some_and(|value| value > max_text_bytes) {
             return Ok(LoadedDiffSide {
                 metadata,
                 text: None,
                 digest,
-                exists: !deleted,
-                unsupported: true,
-                truncated: size.is_some_and(|value| value > max_text_bytes),
-                reason: Some(if deleted {
+                exists: !absent,
+                // A confirmed text deletion is an empty diff side, with no content to preview.
+                unsupported: !text_delete,
+                truncated: !absent && size.is_some_and(|value| value > max_text_bytes),
+                reason: Some(if absent {
                     "The shelved action deletes this file; no shelved text exists.".into()
                 } else if symlink {
                     "Shelved symlinks are shown as metadata only.".into()
@@ -1517,7 +1557,6 @@ impl FileService {
                 operation_ids: vec![metadata_result.operation_id],
             });
         }
-        let spec = format!("{path}@={change_id}");
         let printed = self
             .run_status(
                 context,
@@ -1788,9 +1827,7 @@ fn missing_shelf_diff_side(reference: RevisionReference, depot_path: &str) -> Lo
     let mut side = missing_diff_side(reference, depot_path);
     side.text = None;
     side.unsupported = true;
-    side.reason = Some(
-        "Shelved content is deleted, missing, or no longer visible in this changelist.".into(),
-    );
+    side.reason = Some("Shelved content is missing or not visible in this changelist.".into());
     side
 }
 
@@ -1983,7 +2020,7 @@ fn depot_roots(result: &OperationResult) -> Vec<DepotNode> {
     roots
 }
 
-fn ensure_depot_listing_success(result: &OperationResult, command: &str) -> Result<(), String> {
+fn ensure_success_or_no_match(result: &OperationResult, command: &str) -> Result<(), String> {
     let values = json_values(result);
     let messages = values
         .iter()
@@ -3506,18 +3543,18 @@ mod tests {
             &[r#"{"code":"error","generic":17,"severity":2,"data":"No such file(s)."}"#],
         );
         empty.exit_code = 1;
-        assert!(ensure_depot_listing_success(&empty, "dirs").is_ok());
+        assert!(ensure_success_or_no_match(&empty, "dirs").is_ok());
         let mut denied = operation(
             "files",
             &[r#"{"code":"error","generic":6,"severity":3,"data":"Permission denied"}"#],
         );
         denied.exit_code = 1;
-        assert!(ensure_depot_listing_success(&denied, "files")
+        assert!(ensure_success_or_no_match(&denied, "files")
             .unwrap_err()
             .contains("Permission denied"));
         let mut network = operation("dirs", &["Connect to server failed"]);
         network.exit_code = 1;
-        assert!(ensure_depot_listing_success(&network, "dirs").is_err());
+        assert!(ensure_success_or_no_match(&network, "dirs").is_err());
     }
 
     #[test]

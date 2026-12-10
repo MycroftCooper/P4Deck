@@ -2543,8 +2543,13 @@ pub enum RevisionReference {
     Workspace,
     Have,
     Head,
-    Revision { revision: i64 },
-    Shelf { change_id: i64 },
+    Revision {
+        revision: i64,
+    },
+    Shelf {
+        #[serde(rename = "changeId", alias = "change_id")]
+        change_id: i64,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -2595,8 +2600,26 @@ impl DiffRequest {
     }
 }
 #[cfg(test)]
-mod explicit_diff_pair_tests {
+mod diff_request_tests {
     use super::*;
+
+    #[test]
+    fn same_file_shelf_uses_the_change_id_wire_field() {
+        let request: DiffRequest = serde_json::from_value(serde_json::json!({
+            "scope": {"server":"fixture", "user":"test", "client":"test", "workspace":"", "contextGeneration":1, "fileIdentity":"//depot/a.txt"},
+            "left":{"kind":"have"}, "right":{"kind":"shelf", "changeId":42}
+        })).unwrap();
+        assert!(request.validate_explicit_pair().is_ok());
+        assert_eq!(request.right, RevisionReference::Shelf { change_id: 42 });
+        let wire = serde_json::json!({"kind":"shelf", "changeId":42});
+        assert_eq!(serde_json::to_value(&request.right).unwrap(), wire);
+        let legacy = serde_json::json!({"kind":"shelf", "change_id":42});
+        assert_eq!(
+            serde_json::from_value::<RevisionReference>(legacy).unwrap(),
+            request.right
+        );
+    }
+
     #[test]
     fn exact_paths_and_revisions_survive_wire_roundtrip() {
         let request: DiffRequest = serde_json::from_value(serde_json::json!({

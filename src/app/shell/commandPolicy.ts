@@ -3,6 +3,7 @@ import type {
   WorkspaceNode,
 } from "../../shared/contracts";
 import { tFor } from "../../shared/i18n";
+import { isDepotFilePath, type ShelfComparison } from "../panels";
 import { compactTargets } from "../../features/files/selectionCommands";
 import { nodeNeedsSync } from "../../features/files/fileActions";
 import { nodeKey } from "../../features/files/selection";
@@ -45,8 +46,24 @@ export type CommandTarget =
       selectedSubmitExpectation?: import("../../features/changelists/selectedSubmit").SelectedSubmitExpectation;
     }
   | { type: "submitted"; id: number }
+  | { type: "shelfFile"; path: string; comparison: ShelfComparison }
   | { type: "history"; path: string; revisions: number[] }
   | { type: "none" };
+
+export function shelfFileTarget(
+  path: string,
+  changeId: number,
+  baseline: ShelfComparison["left"]["kind"] = "have",
+): Extract<CommandTarget, { type: "shelfFile" }> {
+  return {
+    type: "shelfFile",
+    path,
+    comparison: {
+      left: { kind: baseline },
+      right: { kind: "shelf", changeId },
+    },
+  };
+}
 /** Explicit revision operands for the toolbar; never reinterpret them as workspace files. */
 export function historyDiffTarget(target: CommandTarget) {
   if (
@@ -103,6 +120,8 @@ export function fileComparePair(target: CommandTarget) {
 export function commandTargetKey(target: CommandTarget): string {
   if (target.type === "history")
     return `history:${target.path}:${target.revisions.join(",")}`;
+  if (target.type === "shelfFile")
+    return `shelf:${target.path}@=${target.comparison.right.changeId}:${target.comparison.left.kind}`;
   return target.type === "file"
     ? `file:${(target.nodes ?? [target.node]).map(nodeKey).join("\n")}${
         target.wholeChangelistId === undefined
@@ -130,6 +149,16 @@ export function commandReason(
   if (id === "refresh") return undefined;
   if (busy)
     return tFor(zh ? "zh-CN" : "en-US", "shell.wait.for.or.cancel.the.current");
+  if (target.type === "shelfFile") {
+    const locale = zh ? "zh-CN" : "en-US";
+    if (id !== "diff") return tFor(locale, "shell.shelfFile.readOnly");
+    const { changeId } = target.comparison.right;
+    if (!Number.isSafeInteger(changeId) || changeId <= 0)
+      return tFor(locale, "pending.invalid.shelf.changelist.id");
+    return isDepotFilePath(target.path)
+      ? undefined
+      : tFor(locale, "shell.target.path.is.unknown");
+  }
   if (target.type === "history") {
     if (id === "diff")
       return historyDiffTarget(target)

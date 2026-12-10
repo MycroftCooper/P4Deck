@@ -75,3 +75,55 @@ test("two selected files open one diff carrying both depot identities", async ({
   // The two sides are the two selected rows, not two revisions of one file.
   expect(first).not.toBe(second);
 });
+
+test("a shelved row opens its own CL from the Diff shortcut and working-copy menu", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.addInitScript(() => {
+    localStorage.setItem("p4deck.locale", "en-US");
+    localStorage.setItem("p4deck.leftOpen", "false");
+  });
+  await page.goto("/#/pending");
+  await page.locator('[data-pending-change="31821"] strong').click();
+  const row = page
+    .getByRole("grid", { name: "Shelved files" })
+    .locator(".pending-file")
+    .first();
+  await row.click();
+  const path = await row.locator(".pending-file-path").innerText();
+  await expect(
+    page
+      .locator(".command-center")
+      .getByRole("button", { name: "Diff", exact: true }),
+  ).toBeEnabled();
+  await row.press("ControlOrMeta+d");
+
+  const expectShelf = async (baseline: string) => {
+    await expect(
+      page.getByRole("textbox", { name: "Diff file path" }),
+    ).toHaveAttribute("title", path);
+    await expect(
+      page.getByRole("combobox", { name: "Left reference" }),
+    ).toHaveValue(baseline);
+    await expect(
+      page.getByRole("combobox", { name: "Right reference" }),
+    ).toHaveValue("shelf");
+    await expect(
+      page.getByRole("spinbutton", { name: "Right shelf changelist" }),
+    ).toHaveValue("31821");
+    await expect(
+      page.getByRole("region", { name: "Diff output" }),
+    ).toBeVisible();
+  };
+  await expectShelf("have");
+  await page
+    .locator(".activity-bar")
+    .getByRole("button", { name: /^Pending/ })
+    .click();
+  await row.click({ button: "right" });
+  await page
+    .getByRole("menuitem", { name: "Compare with working copy" })
+    .click();
+  await expectShelf("workspace");
+});

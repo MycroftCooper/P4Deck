@@ -7069,19 +7069,29 @@ mod tests {
             replay.code == crate::domain::ShelfDetailRequestErrorCode::InvalidCursor,
             format!("shelf cursor replay returned the wrong error: {replay:?}"),
         )?;
-        let (_, generation) = contexts.snapshot();
+        let review_scope = |path: &str| crate::domain::FileReviewScope {
+            server: context.server.clone(),
+            user: context.user.clone(),
+            client: context.client.clone(),
+            workspace: context.cwd.clone().unwrap_or_default(),
+            active_profile_id: contexts.active_profile_id(),
+            context_generation: contexts.snapshot().1,
+            file_identity: path.into(),
+        };
+        let shelf_diff = |path: &str, left| crate::domain::DiffRequest {
+            scope: review_scope(path),
+            right_file_identity: None,
+            left,
+            right: crate::domain::RevisionReference::Shelf {
+                change_id: source_change,
+            },
+            refresh: true,
+            operation_id: None,
+        };
         let text_preview = files
             .shelf_preview(
                 ShelfFilePreviewRequest {
-                    scope: crate::domain::FileReviewScope {
-                        server: context.server.clone(),
-                        user: context.user.clone(),
-                        client: context.client.clone(),
-                        workspace: context.cwd.clone().unwrap_or_default(),
-                        active_profile_id: contexts.active_profile_id(),
-                        context_generation: generation,
-                        file_identity: A.into(),
-                    },
+                    scope: review_scope(A),
                     change_id: source_change,
                     refresh: true,
                     operation_id: Some("be004b-shelf-preview".into()),
@@ -7100,15 +7110,7 @@ mod tests {
         let binary_preview = files
             .shelf_preview(
                 ShelfFilePreviewRequest {
-                    scope: crate::domain::FileReviewScope {
-                        server: context.server.clone(),
-                        user: context.user.clone(),
-                        client: context.client.clone(),
-                        workspace: context.cwd.clone().unwrap_or_default(),
-                        active_profile_id: contexts.active_profile_id(),
-                        context_generation: generation,
-                        file_identity: B.into(),
-                    },
+                    scope: review_scope(B),
                     change_id: source_change,
                     refresh: true,
                     operation_id: Some("be004b-binary-shelf-preview".into()),
@@ -7169,6 +7171,23 @@ mod tests {
             drift_result.failure == Some(WorkflowFailureCode::ContentChanged),
             format!("local content drift did not invalidate shelf token: {drift_result:?}"),
         )?;
+
+        for (left, expected) in [
+            (crate::domain::RevisionReference::Have, "base a\n"),
+            (
+                crate::domain::RevisionReference::Workspace,
+                "shelf a v2 drift\n",
+            ),
+        ] {
+            let diff = files.diff(shelf_diff(A, left), None).await?;
+            ensure(
+                diff.left_text.as_deref() == Some(expected)
+                    && diff.right_text.as_deref() == Some("shelf a v1\n")
+                    && diff.right.size == Some(b"shelf a v1\n".len() as u64)
+                    && (diff.stats.additions, diff.stats.deletions) == (1, 1),
+                format!("same-path shelf diff returned the wrong revision or contents: {diff:?}"),
+            )?;
+        }
 
         let expiring = expiring_workflows
             .preflight_shelf(
@@ -7655,15 +7674,98 @@ mod tests {
             format!("shelf subset delete changed the wrong scope: {remaining:?}"),
         )?;
 
+        // Reverting a shelved add removes its ordinary fstat record while the shelf remains.
+        const ADDED: &str = "//depot/p4deck-workflow-e2e/shelf-only.txt";
+        let added_text = "only on the shelf\n";
+        std::fs::write(local_dir.join("shelf-only.txt"), added_text)
+            .map_err(|error| error.to_string())?;
+        for command in ["add", "shelve"] {
+            checked_run(
+                runner,
+                context,
+                command,
+                vec!["-c".into(), source_change.to_string(), ADDED.into()],
+                None,
+                OutputMode::Text,
+            )
+            .await?;
+        }
         checked_run(
             runner,
             context,
             "revert",
-            vec![A.into(), B.into()],
+            vec!["-w".into(), A.into(), B.into(), ADDED.into()],
             None,
             OutputMode::Text,
         )
         .await?;
+        let added = files
+            .diff(
+                shelf_diff(ADDED, crate::domain::RevisionReference::Have),
+                None,
+            )
+            .await?;
+        ensure(
+            !added.left.exists
+                && added.left_text.as_deref() == Some("")
+                && added.right_text.as_deref() == Some(added_text)
+                && added.right.size == Some(added_text.len() as u64)
+                && (added.stats.additions, added.stats.deletions) == (1, 0),
+            format!("shelf-only add did not diff against its empty baseline: {added:?}"),
+        )?;
+        let compare_a = || shelf_diff(A, crate::domain::RevisionReference::Have);
+        let missing = files.diff(compare_a(), None).await?;
+        ensure(
+            missing.unsupported
+                && missing.right_text.is_none()
+                && missing.stats.deletions == 0
+                && missing
+                    .reason
+                    .as_deref()
+                    .is_some_and(|why| why.contains("missing")),
+            format!("missing shelf file was reported as a deletion: {missing:?}"),
+        )?;
+        for command in ["delete", "shelve", "revert"] {
+            checked_run(
+                runner,
+                context,
+                command,
+                vec!["-c".into(), source_change.to_string(), A.into()],
+                None,
+                OutputMode::Text,
+            )
+            .await?;
+        }
+        let deleted = files.diff(compare_a(), None).await?;
+        ensure(
+            !deleted.unsupported
+                && !deleted.right.exists
+                && deleted.left_text.as_deref() == Some("base a\n")
+                && deleted.right_text.as_deref() == Some("")
+                && deleted.unified.contains("-base a\n")
+                && (deleted.stats.additions, deleted.stats.deletions) == (0, 1),
+            format!("shelved deletion did not show the removed line: {deleted:?}"),
+        )?;
+        let preview = files
+            .shelf_preview(
+                ShelfFilePreviewRequest {
+                    scope: review_scope(A),
+                    change_id: source_change,
+                    refresh: true,
+                    operation_id: None,
+                },
+                None,
+            )
+            .await?;
+        ensure(
+            preview.unsupported
+                && preview.content.is_none()
+                && preview
+                    .reason
+                    .as_deref()
+                    .is_some_and(|why| why.contains("deletes")),
+            format!("shelved deletion preview lost its reason: {preview:?}"),
+        )?;
         checked_run(
             runner,
             context,

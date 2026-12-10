@@ -29,6 +29,7 @@ import {
   pageLabels,
   targetForPage,
   type FilePageId,
+  type RevisionComparison,
 } from "./panels";
 import { usePreferences } from "./hooks/usePreferences";
 import { useRuntime } from "./hooks/useRuntime";
@@ -270,6 +271,11 @@ function ConnectedApp({
     },
     [dockRef],
   );
+  const openComparison = useCallback(
+    (path: string, comparison: RevisionComparison) =>
+      dockRef.current?.open("diff", path, true, comparison),
+    [dockRef],
+  );
   const afterOperation = useCallback(async (warnings: string[]) => {
     await toolsRef.current?.afterOperation(warnings);
   }, []);
@@ -500,9 +506,9 @@ function ConnectedApp({
         }}
       >
         <ChangeDetailsContext.Provider value={changeDetails.open}>
-          {changeDetails.dialog}
           <SelectionContext.Provider value={selectionContext}>
             <CommandExecutionContext.Provider value={executeCommand}>
+              {changeDetails.dialog}
               <CommandContext.Provider value={command.focus}>
                 <div
                   className={`app-shell ${toolOpen ? "with-tools" : ""} ${detachedPage ? "detached-shell" : ""}`}
@@ -518,7 +524,8 @@ function ConnectedApp({
                       className="detached-dock-back"
                       onClick={() => executeAppCommand("panel.dockBack")}
                     >
-                      Dock back / 停靠回主窗口 <kbd>Ctrl+Alt+D</kbd>
+                      {translate("commands.panel.dockBack")}{" "}
+                      <kbd>Ctrl+Alt+D</kbd>
                     </button>
                   )}
                   <CommandBar
@@ -555,16 +562,7 @@ function ConnectedApp({
                     targetError={command.targetError}
                     onFocus={command.focus}
                     onNavigate={navigateFile}
-                    onHistoryDiff={(path, left, right) =>
-                      dockRef.current?.open("diff", path, true, { left, right })
-                    }
-                    onCompareFiles={(left, right) =>
-                      dockRef.current?.open("diff", left.path, true, {
-                        left: left.revision,
-                        right: right.revision,
-                        rightPath: right.path,
-                      })
-                    }
+                    onCompareRevisions={openComparison}
                     onReview={openReview}
                   />
                   {error && (
@@ -663,14 +661,7 @@ function ConnectedApp({
                                   directory={directory}
                                   onNavigate={navigateFile}
                                   onReview={openReview}
-                                  onCompareRevisions={(path, comparison) =>
-                                    dockRef.current?.open(
-                                      "diff",
-                                      path,
-                                      true,
-                                      comparison,
-                                    )
-                                  }
+                                  onCompareRevisions={openComparison}
                                   onConnection={applyConnection}
                                   onRuntime={applyRuntime}
                                   onOpenPage={openPage}
