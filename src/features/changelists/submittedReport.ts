@@ -112,17 +112,17 @@ export async function collectReport(
   const ids = new Set<number>(),
     cursors = new Set<string>();
   let cursor: string | undefined;
-  // P4 datespec uses the server's wall clock. Widen candidate retrieval to cover
-  // timezone offsets; enforce the exact local interval using returned timestamps.
-  const margin = 48 * 60 * 60 * 1000;
+  // The backend widens the P4 datespec window across server timezones and filters
+  // returned changelists against `[from, to]`. Bound `to` to 1 second before the
+  // exclusive minute boundary so out-of-range days do not consume scan budget.
   const query: ClQuery = {
     operationId: options.operationId,
     requestGeneration: options.generation,
     keyword: "",
     users: [scope.user.trim()],
     clients: [],
-    from: new Date(bounds.from - margin).toISOString(),
-    to: new Date(bounds.to + margin).toISOString(),
+    from: new Date(bounds.from).toISOString(),
+    to: new Date(bounds.to - 1000).toISOString(),
     mergeClassifications: [],
     hideReliableMerges: false,
     pageSize: 100,

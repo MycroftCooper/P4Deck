@@ -3,7 +3,7 @@ use crate::{
     domain::*,
     p4::{query as stable_query, runner::P4Runner},
 };
-use chrono::DateTime;
+use chrono::{DateTime, Utc};
 use serde_json::json;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -204,16 +204,18 @@ impl ChangelistRepository {
             job_change_ids = Some(union);
         }
 
+        let (from_utc, to_utc) = command::parse_query_bounds(&query.from, &query.to)?;
         let page_size = query.page_size;
         let batch_size = (page_size.saturating_mul(2)).clamp(50, 500);
         let mut items = Vec::with_capacity(page_size);
+        let mut raw_scanned_count = 0;
         let mut scanned_count = 0;
         let mut hidden_reliable_merge_count = 0;
         let mut has_more = false;
         let mut next_upper_change_id = None;
 
-        'scan: while scanned_count < MAX_SCAN {
-            let request_size = batch_size.min(MAX_SCAN - scanned_count);
+        'scan: while raw_scanned_count < MAX_SCAN {
+            let request_size = batch_size.min(MAX_SCAN - raw_scanned_count);
             let result = self
                 .run(
                     &context,
@@ -222,36 +224,28 @@ impl ChangelistRepository {
                     app,
                 )
                 .await?;
-            let mut batch = parser::parse_submitted_page(&result.events)?;
-            batch.sort_by_key(|change| std::cmp::Reverse(change.id));
-            batch.dedup_by_key(|change| change.id);
-            if let Some(upper) = upper_change_id {
-                batch.retain(|change| change.id <= upper);
-            }
-            if batch.is_empty() {
+            let raw_batch = parser::parse_submitted_page(&result.events)?;
+            let prepared =
+                prepare_submitted_batch(raw_batch, request_size, upper_change_id, from_utc, to_utc);
+            if prepared.raw_count == 0 {
                 break;
             }
-            scanned_count += batch.len();
-            let batch_was_full = batch.len() >= request_size;
-            let after_batch = batch
-                .iter()
-                .map(|change| change.id)
-                .min()
-                .and_then(|change_id| change_id.checked_sub(1))
-                .filter(|change_id| *change_id > 0);
+            raw_scanned_count += prepared.raw_count;
+            scanned_count += prepared.changes.len();
 
-            let needs_metadata = query.has_job.is_some()
-                || !query.merge_classifications.is_empty()
-                || query.hide_reliable_merges
-                || !query.keyword.is_empty();
+            let needs_metadata = !prepared.changes.is_empty()
+                && (query.has_job.is_some()
+                    || !query.merge_classifications.is_empty()
+                    || query.hide_reliable_merges
+                    || !query.keyword.is_empty());
             let metadata = if needs_metadata {
-                self.query_metadata(&context, &batch, operation_id.clone(), app)
+                self.query_metadata(&context, &prepared.changes, operation_id.clone(), app)
                     .await?
             } else {
                 HashMap::new()
             };
 
-            for mut change in batch {
+            for mut change in prepared.changes {
                 if let Some(metadata) = metadata.get(&change.id) {
                     change.jobs = metadata.jobs.clone();
                     change.file_count = metadata.file_count;
@@ -298,13 +292,17 @@ impl ChangelistRepository {
                 items.push(change);
             }
 
-            if !batch_was_full || after_batch.is_none() {
+            if !prepared.batch_was_full
+                || prepared.after_batch.is_none()
+                || prepared.all_before_from
+            {
                 break;
             }
-            upper_change_id = after_batch;
-            if scanned_count >= MAX_SCAN {
+            upper_change_id = prepared.after_batch;
+            if raw_scanned_count >= MAX_SCAN {
                 has_more = true;
                 truncated_by_safety_limit = true;
+                scanned_count = scanned_count.max(raw_scanned_count);
                 next_upper_change_id = upper_change_id;
             }
         }
@@ -1122,13 +1120,7 @@ pub(crate) fn normalize_query(mut query: ClQuery) -> Result<ClQuery, String> {
             MergeClassification::Unknown => 3,
         });
     query.merge_classifications.dedup();
-    let from = DateTime::parse_from_rfc3339(&query.from)
-        .map_err(|_| "submitted query dates must be RFC 3339 timestamps")?;
-    let to = DateTime::parse_from_rfc3339(&query.to)
-        .map_err(|_| "submitted query dates must be RFC 3339 timestamps")?;
-    if from > to {
-        return Err("submitted query start time must not be after its end time".into());
-    }
+    command::parse_query_bounds(&query.from, &query.to)?;
     if !query.jobs.is_empty() && query.has_job == Some(false) {
         return Err("a Job filter cannot be combined with hasJob=false".into());
     }
@@ -1214,7 +1206,69 @@ pub(crate) fn semantic_query_fingerprint(query: &ClQuery) -> Result<String, Stri
     }))
 }
 
+struct PreparedBatch {
+    changes: Vec<ChangelistSummary>,
+    raw_count: usize,
+    batch_was_full: bool,
+    after_batch: Option<i64>,
+    all_before_from: bool,
+}
+
+fn prepare_submitted_batch(
+    mut batch: Vec<ChangelistSummary>,
+    request_size: usize,
+    upper_change_id: Option<i64>,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> PreparedBatch {
+    batch.sort_by_key(|change| std::cmp::Reverse(change.id));
+    batch.dedup_by_key(|change| change.id);
+    if let Some(upper) = upper_change_id {
+        batch.retain(|change| change.id <= upper);
+    }
+    let raw_count = batch.len();
+    let batch_was_full = raw_count >= request_size;
+    let after_batch = batch
+        .iter()
+        .map(|change| change.id)
+        .min()
+        .and_then(|change_id| change_id.checked_sub(1))
+        .filter(|change_id| *change_id > 0);
+    let all_before_from = !batch.is_empty()
+        && batch
+            .iter()
+            .all(|change| change_timestamp(change).is_some_and(|time| time < from));
+    batch.retain(|change| change_in_time_range(change, from, to));
+    PreparedBatch {
+        changes: batch,
+        raw_count,
+        batch_was_full,
+        after_batch,
+        all_before_from,
+    }
+}
+
+fn change_timestamp(change: &ChangelistSummary) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(&change.time)
+        .ok()
+        .map(|time| time.with_timezone(&Utc))
+}
+
+fn change_in_time_range(
+    change: &ChangelistSummary,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> bool {
+    change_timestamp(change).is_some_and(|time| time >= from && time <= to)
+}
+
 fn matches_query(change: &ChangelistSummary, query: &ClQuery, extra_search_text: &str) -> bool {
+    let Ok((from, to)) = command::parse_query_bounds(&query.from, &query.to) else {
+        return false;
+    };
+    if !change_in_time_range(change, from, to) {
+        return false;
+    }
     if !query.users.is_empty() && !query.users.contains(&change.user) {
         return false;
     }
@@ -1497,6 +1551,83 @@ mod tests {
             &query,
             ""
         ));
+    }
+
+    #[test]
+    fn enforces_exact_time_bounds_across_8h_offset_midnight_and_cursor_pages() {
+        let mut query = query();
+        query.keyword.clear();
+        query.merge_classifications.clear();
+        query.hide_reliable_merges = false;
+        query.from = "2026-11-24T00:00:00+08:00".into();
+        query.to = "2026-11-24T12:00:00+08:00".into();
+        let (from_utc, to_utc) = command::parse_query_bounds(&query.from, &query.to).unwrap();
+
+        let row = |id: i64, time: &str| ChangelistSummary {
+            id,
+            description: format!("change {id}"),
+            user: "alice".into(),
+            client: "c".into(),
+            status: "submitted".into(),
+            time: DateTime::parse_from_rfc3339(time)
+                .unwrap()
+                .with_timezone(&Utc)
+                .to_rfc3339(),
+            file_count: 1,
+            has_shelf: false,
+            jobs: Vec::new(),
+            stream: None,
+            merge_classification: MergeClassification::Unknown,
+        };
+
+        // Simulate candidates returned by a UTC server across an 8h client-server gap:
+        // - 105: 17:00+08 (09:00Z, inside UTC server @00:00..12:00 but after local `to`)
+        // - 104: 08:00+08 (00:00Z, inside both)
+        // - 103: 07:59:59+08 (23:59:59Z prev day, missed by unadjusted UTC server range)
+        // - 102: 00:00:00+08 (16:00:00Z prev day, exact local midnight start)
+        // - 101: 23:59:59+08 prev day (15:59:59Z prev day, 1s before local midnight)
+        let candidates = vec![
+            row(105, "2026-11-24T17:00:00+08:00"),
+            row(104, "2026-11-24T08:00:00+08:00"),
+            row(103, "2026-11-24T07:59:59+08:00"),
+            row(102, "2026-11-24T00:00:00+08:00"),
+            row(101, "2026-11-23T23:59:59+08:00"),
+        ];
+
+        let first_batch = prepare_submitted_batch(candidates.clone(), 50, None, from_utc, to_utc);
+        assert_eq!(
+            first_batch.changes.iter().map(|c| c.id).collect::<Vec<_>>(),
+            [104, 103, 102]
+        );
+        assert!(!first_batch.all_before_from);
+        for retained in &first_batch.changes {
+            assert!(matches_query(retained, &query, ""));
+        }
+        assert!(!matches_query(&candidates[0], &query, ""));
+        assert!(!matches_query(&candidates[4], &query, ""));
+
+        // Second page uses a changelist upper bound (`@102`) in P4; `prepare_submitted_batch`
+        // and `matches_query` must still exclude 101 (1 second before local midnight).
+        let second_batch = prepare_submitted_batch(candidates, 50, Some(102), from_utc, to_utc);
+        assert_eq!(
+            second_batch
+                .changes
+                .iter()
+                .map(|c| c.id)
+                .collect::<Vec<_>>(),
+            [102]
+        );
+
+        // A trailing batch whose entries are all before `from` signals scan termination.
+        let older_only = prepare_submitted_batch(
+            vec![row(101, "2026-11-23T23:59:59+08:00")],
+            1,
+            Some(101),
+            from_utc,
+            to_utc,
+        );
+        assert!(older_only.changes.is_empty());
+        assert!(older_only.all_before_from);
     }
 
     #[test]
