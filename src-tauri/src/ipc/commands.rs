@@ -4026,7 +4026,10 @@ pub async fn confirm_revert_action(
         &id,
         &serde_json::to_value(&result).map_err(|e| e.to_string())?,
     )?;
-    guard.finish(result.outcome == WorkflowOutcome::Succeeded)?;
+    guard.finish(matches!(
+        result.outcome,
+        WorkflowOutcome::Succeeded | WorkflowOutcome::Partial
+    ))?;
     Ok(result)
 }
 

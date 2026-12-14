@@ -86,7 +86,7 @@ pub fn result_with_retention(
             (matching.len()==1 && retention.is_some_and(|(before,after)|after.facts.iter().any(|f|f==matching[0]) && before.proves_retained(after,path,request.changelist_id)))
             || (!evidence.read_failed && evidence.opened.iter().any(|f| f.depot_path == *path)
                 && (matching.is_empty()
-                    || (matching.len()==1 && matching[0].action.contains("add"))))
+                    || (matching.len()==1 && matches!(matching[0].action.as_str(), "add" | "move/add" | "delete" | "move/delete" | "branch" | "integrate"))))
         ) {
             // `revert -a` deliberately leaves added files open: nothing was
             // reverted, but that is a known retained state, not an unknown write.
