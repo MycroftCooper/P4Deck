@@ -485,10 +485,12 @@ impl ChangelistRepository {
             context.client.trim(),
         );
         let mut truncated_by_safety_limit = false;
+        let mut changes_truncated = false;
         if let Some((max_changes, max_files)) = limits {
             if parsed_changes.len() > max_changes {
                 parsed_changes.truncate(max_changes);
                 truncated_by_safety_limit = true;
+                changes_truncated = true;
             }
             if opened_files.len() > max_files {
                 opened_files.truncate(max_files);
@@ -610,7 +612,7 @@ impl ChangelistRepository {
         }
 
         for (change_id, file) in opened_files {
-            if limits.is_some() && change_id > 0 && !changes.contains_key(&change_id) {
+            if changes_truncated && change_id > 0 && !changes.contains_key(&change_id) {
                 truncated_by_safety_limit = true;
                 continue;
             }

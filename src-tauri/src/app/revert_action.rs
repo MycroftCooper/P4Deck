@@ -21,6 +21,38 @@ pub fn plan(request: &FileActionRequest) -> Result<P4FileInvocation, String> {
         _ => Err("Expected P4 revert".into()),
     }
 }
+
+/// Fallback plan when `p4 revert -c <CL>` fails with `Change <CL> unknown.` on an
+/// orphan changelist whose files are still open in `p4 opened`: strips `-c <CL>`
+/// and reverts the exact requested paths directly.
+pub fn plan_exact_paths_without_changelist(
+    request: &FileActionRequest,
+) -> Result<P4FileInvocation, String> {
+    let mut stripped = request.clone();
+    stripped.revert_whole_changelist = false;
+    stripped.changelist_id = None;
+    plan(&stripped)
+}
+
+pub(crate) fn is_unknown_changelist_error(result: &OperationResult) -> bool {
+    result.events.iter().any(|e| {
+        let Some(msg) = e.message.as_deref() else {
+            return false;
+        };
+        if msg.contains("Change ") && msg.contains(" unknown.") {
+            return true;
+        }
+        serde_json::from_str::<serde_json::Value>(msg)
+            .ok()
+            .and_then(|v| {
+                v.get("data")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
+            .is_some_and(|data| data.contains("Change ") && data.contains(" unknown."))
+    })
+}
+
 pub(crate) fn clean(result: &OperationResult) -> bool {
     // P4 `-ztag -Mj` reports benign no-op diagnostics at severity 2 (measured:
     // `no such file(s)` is `{"code0":…,"generic":17,"severity":2,
