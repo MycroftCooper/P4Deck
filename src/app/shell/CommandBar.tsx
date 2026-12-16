@@ -530,7 +530,11 @@ export function CommandBar({
             // real total. Nothing to report stays absent instead of a fake zero.
             ...(affected > 0 ? { expectedFiles: affected } : {}),
           });
-          if (result.outcome === "succeeded") failed = false;
+          if (
+            result.outcome === "succeeded" ||
+            (result.outcome === "partial" && !result.failure)
+          )
+            failed = false;
           else failure = new Error(result.message);
         }
       } catch (cause) {
