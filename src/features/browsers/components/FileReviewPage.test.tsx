@@ -373,6 +373,46 @@ it("sends both explicit revision paths to the diff backend", async () => {
   );
 });
 
+it("loads the selected shelf and baseline when the same file is compared again", async () => {
+  const path = "//depot/main/文件 @#%.txt";
+  const props = {
+    page: "diff",
+    runtime,
+    connectionKey: "fixture",
+    preferences: { zh: false },
+    changeTarget: vi.fn(),
+  } as unknown as ComponentProps<typeof PageRenderer>;
+  backend.getDiff.mockResolvedValue(diff("shelved text"));
+  for (const [kind, changeId] of [
+    ["have", 42],
+    ["workspace", 43],
+  ] as const) {
+    const comparison = {
+      left: { kind },
+      right: { kind: "shelf" as const, changeId },
+    };
+    await act(async () =>
+      root.render(
+        <PageRenderer
+          {...props}
+          target={{ target: path, locked: true, comparison }}
+        />,
+      ),
+    );
+    const request = backend.getDiff.mock.lastCall?.[0];
+    expect(request).toMatchObject({
+      scope: { fileIdentity: path },
+      ...comparison,
+    });
+    expect(request.rightFileIdentity).toBeUndefined();
+    expect(
+      host.querySelector<HTMLInputElement>(
+        'input[aria-label$="shelf changelist"]',
+      )?.value,
+    ).toBe(String(changeId));
+  }
+});
+
 it("cancels load-more on path drift and preserves trusted graph on failure or repeated cursor", async () => {
   const page = deferred<RevisionGraph>();
   backend.getRevisionGraph

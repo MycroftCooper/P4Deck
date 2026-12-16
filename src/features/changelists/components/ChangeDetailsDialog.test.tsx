@@ -16,6 +16,7 @@ import {
   type OpenChangeDetails,
 } from "./ChangeDetailsDialog";
 import { setLocale } from "../../../shared/i18n";
+import { CommandExecutionContext } from "../../../app/shell/CommandContext";
 vi.mock("./RevisionFileList", () => ({
   RevisionFileList: ({ files }: { files: { depotPath: string }[] }) => (
     <div data-testid="files">{files.map((f) => f.depotPath).join(" ")}</div>
@@ -236,6 +237,33 @@ it("explains a pending CL with no shelved files and no backend message", async (
   expect(text).toContain("该 CL 尚未提交，仅能查看搁置(shelved)文件。");
   expect(text).toContain("该 CL 没有搁置文件");
   expect(document.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("opens the selected shelved file from changelist details", async () => {
+  const execute = vi.fn();
+  const path = "//depot/shelf/a.txt";
+  vi.spyOn(backend, "getSubmittedChangeDetail").mockResolvedValue({
+    ...detail(17),
+    status: "pending",
+    files: [{ depotPath: path, action: "edit", revision: 3 }],
+  });
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue();
+  await harness.render(
+    <CommandExecutionContext.Provider value={execute}>
+      <Host />
+    </CommandExecutionContext.Provider>,
+  );
+  await act(async () => open({ kind: "submitted", changeId: 17 }));
+  await act(async () => dialogButton("a.txt").click());
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(execute).toHaveBeenCalledWith("diff", {
+    type: "shelfFile",
+    path,
+    comparison: {
+      left: { kind: "have" },
+      right: { kind: "shelf", changeId: 17 },
+    },
+  });
 });
 
 it("opens unshelve into a new CL from a pending CL's shelved files", async () => {

@@ -7,6 +7,7 @@ import { nodeNeedsSync } from "../../files/fileActions";
 import { useMenuEnvironment } from "../../../app/context-menu/environment";
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -20,7 +21,14 @@ import { useFileMenu } from "../../../app/context-menu/useFileMenu";
 import { useContextMenu } from "../../../app/context-menu/ContextMenu";
 import { useRecordSelection } from "../../../app/context-menu/useRecordSelection";
 import { copy, action } from "../../../app/context-menu/bindings";
-import { useCommandFocus } from "../../../app/shell/CommandContext";
+import {
+  CommandExecutionContext,
+  useCommandFocus,
+} from "../../../app/shell/CommandContext";
+import {
+  commandReason,
+  shelfFileTarget,
+} from "../../../app/shell/commandPolicy";
 import { pendingFilePath } from "../pendingFilePath";
 
 const columnMinWidths = [28, 120, 140, 92, 84];
@@ -72,7 +80,8 @@ export function PendingFileList({
   onDragEnd?(): void;
 }) {
   const {
-    runtime: { context },
+    runtime: { context, mode },
+    commandBusy,
     preferences: { zh },
   } = useMenuEnvironment();
   const [pathOrder, setPathOrder] = useState<"asc" | "desc">("asc");
@@ -260,6 +269,14 @@ export function PendingFileList({
   const fileMenu = useFileMenu();
   const menu = useContextMenu();
   const focus = useCommandFocus();
+  const execute = useContext(CommandExecutionContext);
+  const shelfDiffAction = (path: string, baseline: "have" | "workspace") => {
+    const target = shelfFileTarget(path, changeId, baseline);
+    return action(
+      (source) => execute("diff", target, source),
+      commandReason("diff", target, commandBusy, mode === "tauri", zh),
+    );
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const rowHeight = 30;
@@ -314,10 +331,14 @@ export function PendingFileList({
   };
   const clearSelection = () => {
     selection.clear();
-    if (!shelf) focus({ type: "none" });
+    focus({ type: "none" });
   };
   const focusSelection = (primary: WorkspaceNode, targets: WorkspaceNode[]) => {
-    if (shelf) return;
+    if (shelf) {
+      const path = targets.length === 1 ? targets[0].depotPath : undefined;
+      focus(path ? shelfFileTarget(path, changeId) : { type: "none" });
+      return;
+    }
     const targetNode =
       targets.find((target) => target.id === primary.id) ?? targets.at(-1);
     if (!targetNode) {
@@ -543,14 +564,8 @@ export function PendingFileList({
                         () => onInspect?.(node.depotPath!, true),
                         onInspect ? undefined : t("pending.not.connected"),
                       ),
-                      与工作副本比较: action(
-                        () => onInspect?.(node.depotPath!),
-                        onInspect ? undefined : t("pending.not.connected"),
-                      ),
-                      与基线比较: action(
-                        () => onInspect?.(node.depotPath!),
-                        onInspect ? undefined : t("pending.not.connected"),
-                      ),
+                      "C07-06": shelfDiffAction(file.depotPath, "workspace"),
+                      "C07-07": shelfDiffAction(file.depotPath, "have"),
                       复制搁置来源标识: copy(`${node.depotPath}@=${changeId}`),
                       "复制 Depot 路径列表": copy(
                         selection
@@ -566,7 +581,10 @@ export function PendingFileList({
                       ),
                       刷新: action(refresh),
                     }),
-                    { onOpen: () => selection.context(node) },
+                    {
+                      onOpen: () =>
+                        focusSelection(node, selection.contextTargets(node)),
+                    },
                   )
                 : fileMenu(menuTargets, node, {
                     object: menuTargets.length > 1 ? "C05" : "C04",
@@ -675,9 +693,12 @@ export function PendingFileList({
                     focusSelection(node, selection.selectTargets(node, event));
                   }}
                   onDoubleClick={() => {
-                    // Shelved rows have no writable local copy; double-click only
-                    // opens workspace files with the app registered for the type.
-                    if (!shelf) onOpenFile?.(file);
+                    if (shelf)
+                      execute(
+                        "diff",
+                        shelfFileTarget(file.depotPath, changeId),
+                      );
+                    else onOpenFile?.(file);
                   }}
                 >
                   <div role="gridcell">

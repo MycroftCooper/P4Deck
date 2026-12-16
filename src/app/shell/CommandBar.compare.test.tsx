@@ -5,7 +5,12 @@ import { act } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { dialogHarness } from "../dialogs/testHarness";
 import { CommandBar } from "./CommandBar";
-import type { CommandId, CommandTarget } from "./commandPolicy";
+import {
+  shelfFileTarget,
+  type CommandId,
+  type CommandTarget,
+} from "./commandPolicy";
+import { appCommandReason } from "../commands/catalog";
 import type { RuntimeInfo, WorkspaceNode } from "../../shared/contracts";
 import { setLocale } from "../../shared/i18n";
 const deps = vi.hoisted(() => ({
@@ -88,7 +93,7 @@ const node = (
   headRevision,
 });
 
-const compareOnFiles = vi.fn();
+const openComparison = vi.fn();
 const onReview = vi.fn();
 let handler: ((id: CommandId, target?: CommandTarget) => void) | undefined;
 
@@ -108,7 +113,7 @@ async function mount(target: CommandTarget) {
       onNavigate={vi.fn()}
       onFocus={deps.focus}
       onReview={onReview}
-      onCompareFiles={compareOnFiles}
+      onCompareRevisions={openComparison}
     />,
   );
 }
@@ -136,10 +141,33 @@ it("compares two selected files through the pair the policy approves", async () 
   const target: CommandTarget = { type: "file", node: b, nodes: [b, a] };
   await mount(target);
   await run("diff", target);
-  expect(compareOnFiles).toHaveBeenCalledWith(
-    { path: "//fixture/a.txt", revision: 17 },
-    { path: "//fixture/b.txt", revision: 3 },
-  );
+  expect(openComparison).toHaveBeenCalledWith("//fixture/a.txt", {
+    left: 17,
+    right: 3,
+    rightPath: "//fixture/b.txt",
+  });
+  expect(onReview).not.toHaveBeenCalled();
+});
+
+it("opens a shelf comparison from the toolbar and admits the Diff shortcut", async () => {
+  const target = shelfFileTarget("//fixture/a.txt", 42);
+  await mount(target);
+  expect(
+    appCommandReason(
+      "file.diff",
+      { detached: false, runtimeReady: true, target: target.type },
+      false,
+    ),
+  ).toBeUndefined();
+  const diffButton = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Diff",
+  )!;
+  expect(diffButton.disabled).toBe(false);
+  await act(async () => diffButton.click());
+  expect(openComparison).toHaveBeenCalledWith("//fixture/a.txt", {
+    left: { kind: "have" },
+    right: { kind: "shelf", changeId: 42 },
+  });
   expect(onReview).not.toHaveBeenCalled();
 });
 
@@ -148,7 +176,7 @@ it("keeps a single file on the ordinary review path", async () => {
   const target: CommandTarget = { type: "file", node: single };
   await mount(target);
   await run("diff", target);
-  expect(compareOnFiles).not.toHaveBeenCalled();
+  expect(openComparison).not.toHaveBeenCalled();
   expect(onReview).toHaveBeenCalledWith("diff", single);
 });
 
@@ -159,6 +187,6 @@ it("refuses a pair without released revisions instead of sending it", async () =
   await mount(target);
   await run("diff", target);
   // The blocked command surfaces its reason in the bar instead of opening a diff.
-  expect(compareOnFiles).not.toHaveBeenCalled();
+  expect(openComparison).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("Comparing needs exactly two");
 });

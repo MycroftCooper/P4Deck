@@ -171,6 +171,27 @@ it("translates the pages that regressed to raw keys in the activity bar", () => 
   expect(pageLabels(true).settings).toBe("设置");
   expect(pageLabels(true).preview).toBe("文件预览");
 });
+it("restores a shelf comparison and keeps it separate from a workspace diff of the same path", () => {
+  const target = "//depot/文件 @#%.txt";
+  const comparison = {
+    left: { kind: "workspace" },
+    right: { kind: "shelf", changeId: 42 },
+  } as const;
+  const params = normalizePanelTarget({ target, locked: true, comparison });
+  expect(params.comparison).toEqual(comparison);
+  expect(
+    reusablePanel([{ id: "diff--shelf", params }], "diff", target),
+  ).toBeUndefined();
+  for (const invalid of [
+    { ...comparison, rightPath: target },
+    { ...comparison, left: { kind: "shelf" } },
+    { ...comparison, right: { kind: "shelf", changeId: 0 } },
+  ])
+    expect(
+      normalizePanelTarget({ target, comparison: invalid }).comparison,
+    ).toBeUndefined();
+});
+
 it("retains valid persisted revision pairs and rejects malformed operands", () => {
   expect(
     normalizePanelTarget({

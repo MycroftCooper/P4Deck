@@ -108,8 +108,11 @@ it("collects independent pages and enforces exact local start-inclusive/end-excl
     hideReliableMerges: false,
   });
   expect(fetch.mock.calls[0][0]).not.toHaveProperty("jobs");
-  expect(Date.parse(fetch.mock.calls[0][0].from)).toBeLessThan(
+  expect(Date.parse(fetch.mock.calls[0][0].from)).toBe(
     new Date(scope.from).getTime(),
+  );
+  expect(Date.parse(fetch.mock.calls[0][0].to)).toBe(
+    new Date(scope.to).getTime() - 1000,
   );
   expect(fetch.mock.calls[1][0].cursor).toBe("next");
 });

@@ -16,7 +16,10 @@ import {
 import { defaultUi } from "../../settings/preferences";
 import { messages, setLocale } from "../../../shared/i18n";
 import type { PendingFile, RuntimeInfo } from "../../../shared/contracts";
-import { CommandContext } from "../../../app/shell/CommandContext";
+import {
+  CommandContext,
+  CommandExecutionContext,
+} from "../../../app/shell/CommandContext";
 import { PendingFileList } from "./PendingFileList";
 
 const runtime: RuntimeInfo = {
@@ -92,21 +95,24 @@ async function renderTable(
   shelf = false,
   onShelf = vi.fn(),
   onOpenFile = vi.fn(),
+  execute = vi.fn(),
 ) {
   await act(async () =>
     root.render(
       <ContextMenuProvider scope="pending-table" zh={false}>
         <MenuEnvironment.Provider value={environment}>
           <CommandContext.Provider value={focus}>
-            <PendingFileList
-              files={files}
-              shelf={shelf}
-              onShelf={onShelf}
-              changeId={changeId}
-              refresh={vi.fn()}
-              onDragFiles={drag}
-              onOpenFile={onOpenFile}
-            />
+            <CommandExecutionContext.Provider value={execute}>
+              <PendingFileList
+                files={files}
+                shelf={shelf}
+                onShelf={onShelf}
+                changeId={changeId}
+                refresh={vi.fn()}
+                onDragFiles={drag}
+                onOpenFile={onOpenFile}
+              />
+            </CommandExecutionContext.Provider>
           </CommandContext.Provider>
         </MenuEnvironment.Provider>
       </ContextMenuProvider>,
@@ -212,14 +218,60 @@ it("opens a workspace file with the default app on double-click", async () => {
   });
 });
 
-it("does not open shelved rows whose local copy is not writable", async () => {
-  const open = vi.fn();
-  await renderTable(tableFiles, vi.fn(), vi.fn(), 42, true, vi.fn(), open);
-  const row = host.querySelector<HTMLElement>(".pending-file")!;
-  await act(async () => {
-    row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+it("focuses one shelved file and opens its diff from double-click and both compare menu items", async () => {
+  const focus = vi.fn(),
+    execute = vi.fn(),
+    openLocal = vi.fn();
+  const path = "//depot/文件 @#%.txt";
+  await renderTable(
+    [
+      { depotPath: path, action: "edit" },
+      { depotPath: "//depot/b", action: "add" },
+    ],
+    vi.fn(),
+    focus,
+    42,
+    true,
+    vi.fn(),
+    openLocal,
+    execute,
+  );
+  const rows = [...host.querySelectorAll<HTMLElement>(".pending-file")];
+  const row = rows.find((item) => item.textContent?.includes("文件"))!;
+  const expected = (kind: string) => ({
+    type: "shelfFile",
+    path,
+    comparison: { left: { kind }, right: { kind: "shelf", changeId: 42 } },
   });
-  expect(open).not.toHaveBeenCalled();
+  await act(async () => row.click());
+  expect(focus).toHaveBeenLastCalledWith(expected("have"));
+  await act(async () =>
+    row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
+  );
+  expect(execute).toHaveBeenLastCalledWith("diff", expected("have"));
+  expect(openLocal).not.toHaveBeenCalled();
+  for (const [label, kind] of [
+    ["Compare with working copy", "workspace"],
+    ["Compare with base", "have"],
+  ]) {
+    await act(async () =>
+      row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })),
+    );
+    const item = [
+      ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((item) => item.textContent?.includes(label))!;
+    await act(async () => item.click());
+    expect(execute.mock.lastCall?.slice(0, 2)).toEqual([
+      "diff",
+      expected(kind),
+    ]);
+  }
+  await act(async () =>
+    rows
+      .find((item) => item !== row)!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })),
+  );
+  expect(focus).toHaveBeenLastCalledWith({ type: "none" });
 });
 
 it("marks opened edit rows as needing get latest only when have is behind head", async () => {

@@ -3,7 +3,12 @@ import type { WorkspaceNode } from "../../shared/contracts";
 import { resolveSelection } from "../../features/files/resolveSelection";
 import { nodeKey } from "../../features/files/selection";
 import { resolveAddress } from "../../features/files/resolveAddress";
-import { isMultiPage, type PageId, type PanelTarget } from "../panels";
+import {
+  isMultiPage,
+  isShelfComparison,
+  type PageId,
+  type PanelTarget,
+} from "../panels";
 import type { CommandTarget } from "./commandPolicy";
 
 export function useCommandTarget(
@@ -65,6 +70,23 @@ export function useCommandTarget(
   const onTarget = useCallback(
     (page: PageId | null, params: PanelTarget, reason?: "parameters") => {
       const node = selectedRef.current;
+      if (page === "shelf") {
+        // The detail page owns the selected row, including when its tab is unlocked.
+        if (reason !== "parameters") focus({ type: "none" });
+        return;
+      }
+      if (
+        page === "diff" &&
+        params.comparison &&
+        isShelfComparison(params.comparison)
+      ) {
+        focus({
+          type: "shelfFile",
+          path: params.target,
+          comparison: params.comparison,
+        });
+        return;
+      }
       if (page === "history") {
         focus({ type: "history", path: params.target, revisions: [] });
         return;

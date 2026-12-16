@@ -25,11 +25,21 @@ impl Observation {
         if a.len() != 1
             || b.len() != 1
             || a[0] != b[0]
-            || a[0].action != "edit"
             || a[0].change_id.is_none()
-            || !a[0].have_revision.is_some_and(|r| r > 0)
             || cl.is_some_and(|cl| a[0].change_id != Some(cl))
         {
+            return false;
+        }
+        if matches!(
+            a[0].action.as_str(),
+            "delete" | "move/delete" | "move/add" | "branch" | "integrate"
+        ) {
+            return self
+                .identities
+                .get(path)
+                .is_some_and(|v| after.identities.get(path) == Some(v));
+        }
+        if a[0].action != "edit" || !a[0].have_revision.is_some_and(|r| r > 0) {
             return false;
         }
         self.identities
@@ -132,7 +142,33 @@ fn fingerprints(
         if before.modified().is_err() {
             continue;
         }
-        if !before.is_file() || before.len() > 16 * 1024 * 1024 || before.len() > budget {
+        if !before.is_file() {
+            continue;
+        }
+        if before.len() > 16 * 1024 * 1024 || before.len() > budget {
+            // Large assets (e.g. .unity / .fbx > 16 MiB) use size + mtime + bounded 64 KiB
+            // prefix sample so they are still verified as retained without exceeding memory budget.
+            let mut sample = Vec::new();
+            if (&mut file)
+                .take(64 * 1024)
+                .read_to_end(&mut sample)
+                .is_err()
+            {
+                continue;
+            }
+            let Ok(after) = file.metadata() else { continue };
+            if before.len() != after.len() || before.modified().ok() != after.modified().ok() {
+                continue;
+            }
+            result.insert(
+                fact.depot_path.clone(),
+                format!(
+                    "large:{}:{:?}:{:x}",
+                    before.len(),
+                    before.modified().ok(),
+                    Sha256::digest(&sample)
+                ),
+            );
             continue;
         }
         budget -= before.len();
@@ -440,7 +476,9 @@ mod tests {
             .unwrap()
             .set_len(16 * 1024 * 1024 + 1)
             .unwrap();
-        assert!(fingerprints(&c, &f, &changed).is_empty());
+        let large = fingerprints(&c, &f, &changed);
+        assert_eq!(large.len(), 1);
+        assert!(large["//fixture/a"].starts_with("large:"));
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(&root).unwrap();
     }

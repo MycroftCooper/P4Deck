@@ -320,7 +320,11 @@ fn poll(entry: &mut Entry) {
                 exit_code,
             });
             entry.process = None; // Child drop does not kill any process.
-            entry.admission.take(); // Leave durable unknown; runtime occupancy has ended.
+            if let Some(guard) = entry.admission.take() {
+                // Runtime occupancy has ended; finish the lease so a clean external tool exit
+                // does not leave an unresolved write-block fence in the Operation Journal.
+                let _ = guard.finish(true);
+            }
         }
         Err(()) => {
             entry.session.state = State::OutcomeUnknown;

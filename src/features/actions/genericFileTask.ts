@@ -102,7 +102,7 @@ export const genericFilePort: GenericFilePort = {
       appCache.invalidateQueries({
         queryKey: pendingSnapshotKey(runtime),
         exact: true,
-        refetchType: "none",
+        refetchType: current ? "active" : "none",
       }),
       invalidateData(["workspaceStatus", "depot", "localCapabilities"], {
         connectionKey: scope,

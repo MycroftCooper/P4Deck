@@ -1,6 +1,13 @@
 use crate::domain::{ClAction, ClQuery, P4Context, PendingChangeMutation};
-use chrono::DateTime;
+use chrono::{DateTime, Duration, Utc};
 use std::collections::HashSet;
+
+/// P4 datespecs (`@YYYY/MM/DD:HH:MM:SS`) carry no timezone suffix and are
+/// interpreted in the P4 Server's local wall clock. Expanding the candidate
+/// window by 14 hours on each side around UTC covers every civil timezone
+/// offset (UTC-12 through UTC+14, including DST); the repository then filters
+/// returned changelists against the caller's exact RFC 3339 interval.
+const P4_DATESPEC_TIMEZONE_MARGIN: Duration = Duration::hours(14);
 
 pub struct P4Invocation {
     pub command: &'static str,
@@ -46,11 +53,12 @@ pub fn query_invocation(
         ]);
     }
     let scope = query_scope(query)?;
-    let from = p4_date(&query.from)?;
+    let (from_utc, to_utc) = parse_query_bounds(&query.from, &query.to)?;
+    let from = format_p4_date(from_utc - P4_DATESPEC_TIMEZONE_MARGIN);
     let upper = match upper_change_id {
         Some(change_id) if change_id > 0 => format!("@{change_id}"),
         Some(_) => return Err("cursor change boundary must be positive".into()),
-        None => p4_date(&query.to)?,
+        None => format_p4_date(to_utc + P4_DATESPEC_TIMEZONE_MARGIN),
     };
     args.push(format!("{scope}@{from},{upper}"));
     Ok(P4Invocation {
@@ -549,9 +557,30 @@ fn validate_filter_token(value: &str, name: &str) -> Result<String, String> {
     Ok(value.into())
 }
 
+pub(crate) fn parse_query_bounds(
+    from: &str,
+    to: &str,
+) -> Result<(DateTime<Utc>, DateTime<Utc>), String> {
+    let from = DateTime::parse_from_rfc3339(from)
+        .map(|date| date.with_timezone(&Utc))
+        .map_err(|_| "submitted query dates must be RFC 3339 timestamps".to_owned())?;
+    let to = DateTime::parse_from_rfc3339(to)
+        .map(|date| date.with_timezone(&Utc))
+        .map_err(|_| "submitted query dates must be RFC 3339 timestamps".to_owned())?;
+    if from > to {
+        return Err("submitted query start time must not be after its end time".into());
+    }
+    Ok((from, to))
+}
+
+fn format_p4_date(date: DateTime<Utc>) -> String {
+    date.format("%Y/%m/%d:%H:%M:%S").to_string()
+}
+
+#[cfg(test)]
 fn p4_date(value: &str) -> Result<String, String> {
     DateTime::parse_from_rfc3339(value)
-        .map(|date| date.format("%Y/%m/%d:%H:%M:%S").to_string())
+        .map(|date| format_p4_date(date.with_timezone(&Utc)))
         .map_err(|_| "submitted query dates must be RFC 3339 timestamps".into())
 }
 
@@ -603,7 +632,28 @@ mod tests {
             p4_date("2026-08-03T10:11:12Z").unwrap(),
             "2026/08/03:10:11:12"
         );
+        assert_eq!(
+            p4_date("2026-08-03T18:11:12+08:00").unwrap(),
+            "2026/08/03:10:11:12"
+        );
         assert!(p4_date("not-a-date").is_err());
+    }
+
+    #[test]
+    fn candidate_range_widens_utc_bounds_equally_across_caller_offsets() {
+        let mut local_offset = submitted_query();
+        local_offset.from = "2026-11-24T00:00:00+08:00".into();
+        local_offset.to = "2026-11-24T12:00:00+08:00".into();
+        let mut utc_offset = local_offset.clone();
+        utc_offset.from = "2026-11-23T16:00:00Z".into();
+        utc_offset.to = "2026-11-24T04:00:00Z".into();
+        let local_args = query_invocation(&local_offset, 100, None).unwrap().args;
+        let utc_args = query_invocation(&utc_offset, 100, None).unwrap().args;
+        assert_eq!(local_args, utc_args);
+        assert_eq!(
+            local_args.last().unwrap(),
+            "//depot/项目/...@2026/11/23:02:00:00,2026/11/24:18:00:00"
+        );
     }
 
     #[test]
@@ -623,7 +673,7 @@ mod tests {
                 "张三",
                 "-c",
                 "工作区",
-                "//depot/项目/...@2026/10/01:00:00:00,@42",
+                "//depot/项目/...@2026/09/30:02:00:00,@42",
             ]
         );
         assert_eq!(

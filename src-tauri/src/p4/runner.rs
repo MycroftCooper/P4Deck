@@ -938,11 +938,28 @@ fn timeout_failure(read_only: bool) -> OperationFailureKind {
     }
 }
 
+/// Benign P4 preview / query messages emitted on stderr that are normal empty answers
+/// rather than warnings or errors.
+fn is_benign_stderr(stderr_text: &str) -> bool {
+    let t = stderr_text.trim();
+    !t.is_empty()
+        && t.lines().all(|line| {
+            let l = line.trim();
+            l.is_empty()
+                || l.ends_with("No file(s) to resolve.")
+                || l.ends_with("no file(s) to reconcile.")
+                || l.ends_with("no such file(s).")
+                || l.ends_with("file(s) not opened on this client.")
+        })
+}
+
 /// Classifies a finished P4 command for the log. Cancellation outranks the exit code: a
 /// cancelled command usually exits non-zero, but that is a user action, not a failure.
 fn log_level(was_cancelled: bool, exit_code: i32, stderr_text: &str) -> LogLevel {
     if was_cancelled {
         LogLevel::Cancelled
+    } else if is_benign_stderr(stderr_text) {
+        LogLevel::Info
     } else if exit_code != 0 && crate::p4::server_status::is_busy_text(stderr_text) {
         // The server is reachable but over its command-concurrency cap; keep it
         // out of the red error stream (the status icon reports the outage).
@@ -1175,6 +1192,7 @@ fn is_read_only(command: &str) -> bool {
             | "fstat"
             | "have"
             | "help"
+            | "ignores"
             | "info"
             | "integrated"
             | "jobs"
@@ -1711,6 +1729,15 @@ mod tests {
         assert_eq!(log_level(false, 1, "boom"), LogLevel::Error);
         assert_eq!(log_level(false, 0, "warning text"), LogLevel::Warning);
         assert_eq!(log_level(false, 0, ""), LogLevel::Info);
+        assert_eq!(
+            log_level(false, 0, "No file(s) to resolve.\n"),
+            LogLevel::Info
+        );
+        assert_eq!(
+            log_level(false, 1, "//depot/a - no such file(s).\n"),
+            LogLevel::Info
+        );
+        assert!(is_read_only("ignores"));
     }
 
     #[test]

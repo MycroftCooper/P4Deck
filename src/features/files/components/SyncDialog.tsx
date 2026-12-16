@@ -195,10 +195,17 @@ export function SyncDialog({
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
   useEffect(() => {
-    if (stage !== "result" || result?.outcome !== "succeeded") return;
+    if (
+      stage !== "result" ||
+      !(
+        result?.outcome === "succeeded" ||
+        (result?.outcome === "partial" && !result.failure)
+      )
+    )
+      return;
     const timer = window.setTimeout(() => dismiss.current(), 1200);
     return () => window.clearTimeout(timer);
-  }, [stage, result?.outcome]);
+  }, [stage, result?.outcome, result?.failure]);
 
   // Live progress while the real sync runs. The host streams one stdout record
   // per processed file and takes the total from the count-only preview, so the
@@ -345,8 +352,10 @@ export function SyncDialog({
           target.kind === "date" ||
           target.kind === "label";
         if (
-          unprovableSelector &&
-          (legacy?.outcome === "succeeded" || legacy?.outcome === "partial")
+          (unprovableSelector &&
+            (legacy?.outcome === "succeeded" ||
+              legacy?.outcome === "partial")) ||
+          (legacy?.outcome === "partial" && !legacy.failure)
         ) {
           withdrawLocalIoProjection(operationId);
           setResult(legacy);
@@ -679,7 +688,15 @@ export function SyncDialog({
       )}
       {stage === "result" && (
         <section aria-live="polite">
-          <DialogNotice error={!result || result.outcome !== "succeeded"}>
+          <DialogNotice
+            error={
+              !result ||
+              !(
+                result.outcome === "succeeded" ||
+                (result.outcome === "partial" && !result.failure)
+              )
+            }
+          >
             {result?.message ?? error}
           </DialogNotice>
           {result && (

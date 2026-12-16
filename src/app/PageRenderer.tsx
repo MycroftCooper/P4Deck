@@ -272,7 +272,7 @@ function Content({
     case "revgraph":
       return (
         <FileReviewPage
-          key={`${connectionKey}:${target.comparison ? `${target.target}#${target.comparison.left},${target.comparison.rightPath ?? target.target}#${target.comparison.right}` : "default"}`}
+          key={`${connectionKey}:${target.comparison ? JSON.stringify([target.target, target.comparison]) : "default"}`}
           kind={page}
           comparison={target.comparison}
           onCompareRevisions={onCompareRevisions}

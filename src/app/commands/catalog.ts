@@ -1,6 +1,6 @@
 import { tFor, type MsgKey } from "../../shared/i18n";
 import type { PageId } from "../panels";
-import type { CommandId } from "../shell/commandPolicy";
+import type { CommandId, CommandTarget } from "../shell/commandPolicy";
 import { getShortcutOverrides, type ShortcutOverrides } from "./keymap";
 
 export type AppCommandId =
@@ -471,7 +471,7 @@ export interface AppCommandEnvironment {
   runtimeReady: boolean;
   connected?: boolean;
   busy?: boolean;
-  target?: "none" | "file" | "pending" | "submitted" | "history";
+  target?: CommandTarget["type"];
   pendingCount?: number;
   pendingId?: number;
   shellReasons?: Partial<Record<CommandId, string | undefined>>;
@@ -499,7 +499,11 @@ export function appCommandReason(
     return message("commands.the.current.connection.is.unavailable");
   if (environment.busy && definition.risk === "mutation")
     return message("commands.another.operation.is.running");
-  if (definition.requires === "file" && environment.target !== "file")
+  if (
+    definition.requires === "file" &&
+    environment.target !== "file" &&
+    !(id === "file.diff" && environment.target === "shelfFile")
+  )
     return message("commands.select.a.file.or.folder.first");
   if (definition.requires === "swarm" && environment.swarmReason)
     return environment.swarmReason;

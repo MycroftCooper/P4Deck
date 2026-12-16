@@ -70,7 +70,6 @@ const EXEMPT_FILES = [
  * Keep this list shrinking. It is a schedule, not a permission.
  */
 const BASELINE = new Set([
-  "src/app/App.tsx:521",
   "src/app/DockWorkspace.tsx:37",
   "src/app/DockWorkspace.tsx:38",
   "src/app/DockWorkspace.tsx:47",

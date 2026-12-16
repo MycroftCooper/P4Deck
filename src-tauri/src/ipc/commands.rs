@@ -2128,7 +2128,9 @@ pub async fn sync_latest(
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<SyncResult, String> {
-    Ok(state.sync.sync_latest(request, Some(&app)).await)
+    let result = state.sync.sync_latest(request, Some(&app)).await;
+    state.changelists.invalidate_pending_pages();
+    Ok(result)
 }
 
 #[tauri::command]
@@ -2166,6 +2168,7 @@ pub async fn confirm_sync(
     let paths = confirmation.target.paths.clone();
     let proof = crate::app::local_io_action::sync_revision_proof(&confirmation.target.revision);
     let legacy = state.sync.confirm(confirmation.clone(), Some(&app)).await;
+    state.changelists.invalidate_pending_pages();
     let mut facts = crate::app::local_io_action::RecheckFacts::default();
     let mut opened = crate::app::action_evidence::OpenedEvidence::default();
     if let Some(id) = operation_id.as_deref() {
@@ -3940,7 +3943,7 @@ pub async fn confirm_revert_action(
         guard.finish(true)?;
         return Err("connectionChangedBeforeDispatch".into());
     }
-    let write = state
+    let mut write = state
         .runner
         .run_with_mutation_guard_and_input(
             P4CommandRequest {
@@ -3962,6 +3965,36 @@ pub async fn confirm_revert_action(
         )
         .await
         .map_err(|e| e.to_string());
+    if write
+        .as_ref()
+        .is_ok_and(crate::app::revert_action::is_unknown_changelist_error)
+    {
+        if let Ok(fallback) =
+            crate::app::revert_action::plan_exact_paths_without_changelist(&request)
+        {
+            write = state
+                .runner
+                .run_with_mutation_guard_and_input(
+                    P4CommandRequest {
+                        bound: crate::p4::bounds::IoBound::Command,
+                        operation_id: Some(format!("{id}:orphan-fallback")),
+                        source: OperationSource::Gui,
+                        command: fallback.command.into(),
+                        args: fallback.args,
+                        context: context.clone(),
+                        output_mode: OutputMode::JsonLines,
+                        timeout_ms: None,
+                        input: None,
+                    },
+                    Some(&app),
+                    Some(request.paths.len()),
+                    fallback.argument_input,
+                    &guard,
+                )
+                .await
+                .map_err(|e| e.to_string());
+        }
+    }
     let mut after = None;
     let observed = if request.action == FileAction::RevertUnchanged {
         match crate::app::revert_action::retention::capture(
@@ -4026,7 +4059,10 @@ pub async fn confirm_revert_action(
         &id,
         &serde_json::to_value(&result).map_err(|e| e.to_string())?,
     )?;
-    guard.finish(result.outcome == WorkflowOutcome::Succeeded)?;
+    // Once confirm_revert_action completes and records its durable action_receipt,
+    // finish the write-admission lease so a failed P4 command (e.g. an invalid or
+    // read-only path) does not leave an unresolved write-block fence in the journal.
+    guard.finish(true)?;
     Ok(result)
 }
 
@@ -4107,6 +4143,7 @@ async fn perform_durable_file_action(
         &result.affected_paths,
         crate::app::status_cache::InvalidationReason::FileMutation,
     );
+    state.changelists.invalidate_pending_pages();
 
     state.journal.finish_action(
         &id,

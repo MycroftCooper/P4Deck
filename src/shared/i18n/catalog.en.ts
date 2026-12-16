@@ -1614,6 +1614,7 @@ export const en: Catalog & Record<MsgKey, string> = {
     "Select two historical revisions (maximum two)",
   "shell.this.action.is.unavailable.for.historical":
     "This action is unavailable for historical revisions",
+  "shell.shelfFile.readOnly": "Select a workspace file for this action",
   "shell.select.a.nonempty.numbered.pending.cl":
     "Select a nonempty numbered pending CL (submits the whole CL)",
   "shell.select.a.file.or.folder.first": "Select a file or folder first",

@@ -2,7 +2,13 @@ import { t } from "../../../shared/i18n";
 import { ResizeHeader } from "../../../app/context-menu/ResizeHeader";
 import { useColumnWidths } from "../../../app/context-menu/useColumnWidths";
 import { createPortal } from "react-dom";
-import { PageRefreshSlotContext } from "../../../app/docking/chrome";
+import {
+  PageActiveContext,
+  PageRefreshSlotContext,
+} from "../../../app/docking/chrome";
+import type { ShelfComparison } from "../../../app/panels";
+import { useCommandFocus } from "../../../app/shell/CommandContext";
+import { shelfFileTarget } from "../../../app/shell/commandPolicy";
 import {
   useCallback,
   useContext,
@@ -17,7 +23,6 @@ import { backend } from "../../../infrastructure/backend";
 import { writeClipboardText } from "../../../infrastructure/clipboard";
 import type {
   DiffResult,
-  RevisionReference,
   RuntimeInfo,
   ShelfDetail,
   ShelfDetailFile,
@@ -81,7 +86,19 @@ export function ShelfDetailPage({
   const [selected, setSelected] = useState<ShelfDetailFile>();
   const [preview, setPreview] = useState<ShelfFilePreview>();
   const [diff, setDiff] = useState<DiffResult>();
-  const [baseline, setBaseline] = useState<RevisionReference>({ kind: "have" });
+  const [baseline, setBaseline] = useState<ShelfComparison["left"]>({
+    kind: "have",
+  });
+  const active = useContext(PageActiveContext);
+  const focus = useCommandFocus();
+  useEffect(() => {
+    if (active)
+      focus(
+        selected
+          ? shelfFileTarget(selected.depotPath, changeId, baseline.kind)
+          : { type: "none" },
+      );
+  }, [active, selected, changeId, baseline.kind, focus]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [contentLoading, setContentLoading] = useState(false);
@@ -574,6 +591,10 @@ export function ShelfDetailPage({
                   {selected.fileType ?? "unknown"} · {selected.size ?? 0} B ·{" "}
                   {selected.digest ?? "no digest"}
                 </div>
+              </div>
+            ) : diff?.identical ? (
+              <div className="workspace-empty">
+                {t("browse.both.sides.are.identical")}
               </div>
             ) : (
               <div

@@ -1491,6 +1491,7 @@ export const zh = {
   "shell.select.two.historical.revisions.maximum.two":
     "请选择两个历史版本（最多两条）",
   "shell.this.action.is.unavailable.for.historical": "此操作不适用于历史版本",
+  "shell.shelfFile.readOnly": "此操作需要选择工作区文件",
   "shell.select.a.nonempty.numbered.pending.cl":
     "请选择非空、已编号的待提交 CL（提交整个 CL）",
   "shell.select.a.file.or.folder.first": "请先选择文件或目录",

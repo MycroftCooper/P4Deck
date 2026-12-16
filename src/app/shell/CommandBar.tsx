@@ -69,7 +69,7 @@ import { useMenuEnvironment } from "../context-menu/environment";
 import { action } from "../context-menu/bindings";
 import { useLocalPathCapabilities } from "./useLocalPathCapabilities";
 import { defaultUi } from "../../features/settings/preferences";
-import type { FilePageId } from "../panels";
+import type { FilePageId, RevisionComparison } from "../panels";
 import {
   commandReason,
   commandTargetKey,
@@ -167,11 +167,7 @@ interface Props {
   targetError: string;
   onNavigate(node: WorkspaceNode): void;
   onFocus(target: CommandTarget): void;
-  onHistoryDiff?(path: string, left: number, right: number): void;
-  onCompareFiles?(
-    left: { path: string; revision: number },
-    right: { path: string; revision: number },
-  ): void;
+  onCompareRevisions?(path: string, comparison: RevisionComparison): void;
   onReview(page: FilePageId, node: WorkspaceNode): void;
 }
 export function CommandBar({
@@ -185,8 +181,7 @@ export function CommandBar({
   onNavigate,
   onFocus,
   onReview,
-  onHistoryDiff,
-  onCompareFiles,
+  onCompareRevisions,
   registerCommand,
   onBusyChange,
   onOpenOperations,
@@ -207,7 +202,7 @@ export function CommandBar({
   const targetPath =
     target.type === "file"
       ? target.node.absolutePath || target.node.depotPath || ""
-      : target.type === "history"
+      : target.type === "shelfFile" || target.type === "history"
         ? target.path
         : "";
   const targetKey = commandTargetKey(target);
@@ -427,9 +422,14 @@ export function CommandBar({
       capabilities,
     );
     if (reason) throw new Error(reason);
+    if (id === "diff" && target.type === "shelfFile") {
+      onCompareRevisions?.(target.path, target.comparison);
+      return;
+    }
     if (id === "diff" && target.type === "history") {
       const pair = historyDiffTarget(target);
-      if (pair) onHistoryDiff?.(pair.path, pair.left, pair.right);
+      if (pair)
+        onCompareRevisions?.(pair.path, { left: pair.left, right: pair.right });
       return;
     }
     if (id === "diff" && target.type === "file") {
@@ -437,7 +437,11 @@ export function CommandBar({
       // working-copy-versus-base comparison the review page already opens.
       const pair = fileComparePair(target);
       if (pair) {
-        onCompareFiles?.(pair.left, pair.right);
+        onCompareRevisions?.(pair.left.path, {
+          left: pair.left.revision,
+          right: pair.right.revision,
+          rightPath: pair.right.path,
+        });
         return;
       }
     }
@@ -526,7 +530,11 @@ export function CommandBar({
             // real total. Nothing to report stays absent instead of a fake zero.
             ...(affected > 0 ? { expectedFiles: affected } : {}),
           });
-          if (result.outcome === "succeeded") failed = false;
+          if (
+            result.outcome === "succeeded" ||
+            (result.outcome === "partial" && !result.failure)
+          )
+            failed = false;
           else failure = new Error(result.message);
         }
       } catch (cause) {
