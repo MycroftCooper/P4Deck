@@ -387,6 +387,27 @@ impl FileService {
                 app,
             )
             .await?;
+        let fstat_errors = command_errors(&fstat, WorkspaceStatusSource::Fstat);
+        if fstat.exit_code != 0
+            && fstat_errors.iter().any(|err| {
+                matches!(
+                    crate::p4::connection::classify_connection_error(&err.message),
+                    ConnectionErrorCode::NetworkError
+                        | ConnectionErrorCode::Disconnected
+                        | ConnectionErrorCode::SslUntrusted
+                        | ConnectionErrorCode::AuthRequired
+                        | ConnectionErrorCode::TicketExpired
+                )
+            })
+        {
+            return Ok(StatusSnapshot {
+                files: Vec::new(),
+                freshness: CacheFreshness::Fresh,
+                errors: fstat_errors,
+                operation_ids: vec![fstat.operation_id],
+                truncated: local_truncated,
+            });
+        }
         let opened = self
             .run_status(
                 context,

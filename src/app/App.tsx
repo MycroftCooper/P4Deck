@@ -279,7 +279,10 @@ function ConnectedApp({
   const afterOperation = useCallback(async (warnings: string[]) => {
     await toolsRef.current?.afterOperation(warnings);
   }, []);
-  const autoRefreshPaused = !ui.autoRefresh || ui.autoRefreshMinutes === 0;
+  const autoRefreshPaused =
+    !ui.autoRefresh ||
+    ui.autoRefreshMinutes === 0 ||
+    runtime.connection.state !== "connected";
   const autoRefresh = useAutoRefresh(
     runtime,
     connectionKey,

@@ -43,7 +43,7 @@ export function useSnapshotQuery<T>({
     hydrated === id ||
     appCache.getQueryData(key) !== undefined;
   useEffect(() => {
-    if (!persist || ready) return;
+    if (!persist || !enabled || ready) return;
     let live = true;
     void hydrateSnapshot(key, persist, {
       revalidate: revalidateOnHydrate,
@@ -53,7 +53,7 @@ export function useSnapshotQuery<T>({
     return () => {
       live = false;
     };
-  }, [id, revalidateOnHydrate]);
+  }, [enabled, id, ready, revalidateOnHydrate]);
   const query = useQuery(
     {
       queryKey: key,
