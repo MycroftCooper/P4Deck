@@ -3569,4 +3569,16 @@ export const en: Catalog & Record<MsgKey, string> = {
   "workspaces.workspace.readback": "Workspace readback: ",
   "workspaces.workspaces.owned.by.the.current":
     "Workspaces owned by the current user, across hosts.",
+  "pending.shelf.command.completed":
+    "Shelf command completed; refresh the shelf before relying on membership.",
+  "pending.unshelve.command.completed":
+    "Unshelve command completed; refresh the target changelist/workspace and check Resolve before relying on per-file state.",
+  "pending.existing.shelf.revisions.require.explicit":
+    "Existing shelf revisions require explicit replacement confirmation.",
+  "pending.the.source.shelf.does.not.contain":
+    "The source shelf does not contain every selected file.",
+  "pending.selected.files.outside.changelist.scope":
+    "One or more selected files are outside the requested changelist scope.",
+  "pending.files.locked.by.another.workspace":
+    "Files are locked in another workspace.",
 };

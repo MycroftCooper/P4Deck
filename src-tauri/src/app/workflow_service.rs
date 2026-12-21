@@ -972,18 +972,19 @@ impl WorkflowService {
         )
     }
 
-    /// Write-after recheck for SHELF: the command-level lifecycle is only
-    /// accepted as confirmed when the shelf state can be re-inspected and the
-    /// content digest moved away from the reviewed one. No per-file success is
-    /// inferred here; this only separates known from unknown.
+    /// Write-after recheck for SHELF: the command-level lifecycle is confirmed
+    /// when the shelf state can be re-inspected and matches the requested mode
+    /// (for Delete: none of the requested paths remain shelved; for CreateOrUpdate:
+    /// all requested paths are present in the shelf). Note that re-shelving
+    /// identical content with `-f` is a valid no-op whose digest does not change.
     async fn revalidate_shelf_after_write(
         &self,
         context: &P4Context,
         request: &ShelfPreflightRequest,
-        reviewed_digest: &str,
+        _reviewed_digest: &str,
         app: Option<&AppHandle>,
     ) -> bool {
-        match self
+        let Ok(inspection) = self
             .repository
             .inspect_shelf(
                 context,
@@ -994,9 +995,25 @@ impl WorkflowService {
                 app,
             )
             .await
-        {
-            Ok(inspection) => evaluate_shelf(request, inspection).digest != reviewed_digest,
-            Err(_) => false,
+        else {
+            return false;
+        };
+        let shelved: BTreeSet<&str> = inspection
+            .change
+            .as_ref()
+            .into_iter()
+            .flat_map(|c| c.shelved_files.iter().map(|f| f.depot_path.as_str()))
+            .chain(inspection.shelf_facts.iter().map(|f| f.depot_path.as_str()))
+            .collect();
+        match request.mode {
+            ShelfMode::Delete => request
+                .depot_paths
+                .iter()
+                .all(|path| !shelved.contains(path.as_str())),
+            ShelfMode::CreateOrUpdate => request
+                .depot_paths
+                .iter()
+                .all(|path| shelved.contains(path.as_str())),
         }
     }
 
@@ -1204,9 +1221,10 @@ impl WorkflowService {
         )
     }
 
-    /// Write-after recheck for UNSHELVE: same rules as SHELF. Only a readable
-    /// post-write state whose digest changed can confirm the command-level
-    /// lifecycle; no requested path is ever marked as per-file success.
+    /// Write-after recheck for UNSHELVE: confirmed when the post-write state can
+    /// be re-inspected and either the digest moved away from the reviewed one or
+    /// every requested path is already open in the target workspace (which covers
+    /// unshelving a file that was already open in the target CL with no new diff).
     async fn revalidate_unshelve_after_write(
         &self,
         context: &P4Context,
@@ -1214,7 +1232,7 @@ impl WorkflowService {
         reviewed_digest: &str,
         app: Option<&AppHandle>,
     ) -> bool {
-        match self
+        let Ok(inspection) = self
             .repository
             .inspect_unshelve(
                 context,
@@ -1223,10 +1241,27 @@ impl WorkflowService {
                 app,
             )
             .await
-        {
-            Ok(inspection) => evaluate_unshelve(request, inspection).digest != reviewed_digest,
-            Err(_) => false,
-        }
+        else {
+            return false;
+        };
+        let opened: BTreeSet<&str> = inspection
+            .target_change
+            .as_ref()
+            .into_iter()
+            .flat_map(|c| c.files.iter().map(|f| f.depot_path.as_str()))
+            .chain(
+                inspection
+                    .target_facts
+                    .iter()
+                    .filter(|f| !f.action.is_empty())
+                    .map(|f| f.depot_path.as_str()),
+            )
+            .collect();
+        let all_open = request
+            .depot_paths
+            .iter()
+            .all(|path| opened.contains(path.as_str()));
+        all_open || evaluate_unshelve(request, inspection).digest != reviewed_digest
     }
 
     pub async fn preflight_resolve(

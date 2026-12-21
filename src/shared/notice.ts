@@ -87,6 +87,26 @@ const reasons: readonly [RegExp, string][] = [
     /existing operation is running or interrupted/i,
     "notify.hostReason.is.running",
   ],
+  [
+    /shelf\/unshelve state could not be revalidated/i,
+    "pending.outcome.uncertain.the.command.may.have",
+  ],
+  [
+    /existing shelf revisions require explicit replacement confirmation/i,
+    "pending.existing.shelf.revisions.require.explicit",
+  ],
+  [
+    /the source shelf does not contain every selected file/i,
+    "pending.the.source.shelf.does.not.contain",
+  ],
+  [
+    /one or more selected files are outside the requested changelist scope/i,
+    "pending.selected.files.outside.changelist.scope",
+  ],
+  [
+    /one or more files are locked by another workspace|files are locked in another workspace/i,
+    "pending.files.locked.by.another.workspace",
+  ],
 ];
 
 /**

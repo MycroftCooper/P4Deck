@@ -3356,6 +3356,18 @@ export const zh = {
   "workspaces.workspace.readback": "工作区回读：",
   "workspaces.workspaces.owned.by.the.current":
     "当前用户拥有的工作区，跨主机集中查看。",
+  "pending.shelf.command.completed":
+    "搁置命令已执行完成；单文件归属请以刷新后的搁置详情为准。",
+  "pending.unshelve.command.completed":
+    "取消搁置命令已执行完成；单文件状态与合并冲突请以刷新后的目标 CL 与工作区为准。",
+  "pending.existing.shelf.revisions.require.explicit":
+    "目标 CL 已存在搁置版本，需显式选择覆盖更新。",
+  "pending.the.source.shelf.does.not.contain":
+    "来源搁置中不包含所选的全部文件。",
+  "pending.selected.files.outside.changelist.scope":
+    "所选的一个或多个文件不在目标 CL 范围内。",
+  "pending.files.locked.by.another.workspace":
+    "所选文件已被其他工作区锁定，无法执行操作。",
 } as const satisfies Catalog;
 
 /** Every valid message key, derived from the Chinese catalog. */
