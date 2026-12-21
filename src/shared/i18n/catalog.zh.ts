@@ -2222,6 +2222,16 @@ export const zh = {
   "dialogs.get.latest": "获取最新版本",
   "dialogs.mark.for.delete": "标记删除",
   "dialogs.preflight.status": "预检状态",
+  "browse.select.all.diff.side": "全选{p1}差异文本",
+  "pending.collapse.files.cl": "收起文件 · CL {p1}",
+  "pending.expand.files.cl": "展开文件 · CL {p1}",
+  "pending.submitted.query.stats": "{p1} 页 · 扫描 {p2} · 匹配 {p3}",
+  "pending.simulated.prefix": "模拟 · ",
+  "files.evidence.error": "证据失败",
+  "files.evidence.partial": "证据不完整",
+  "tools.operations.need.manual.recovery": "{p1} 条操作需要人工恢复",
+  "dialogs.reconcile": "对账",
+  "dialogs.remove.from.workspace": "从工作区移除",
   "dialogs.revert": "还原",
   "dialogs.revert.the.following.files": "确认还原以下文件？",
   "dialogs.targets": "个目标",
@@ -2239,8 +2249,46 @@ export const zh = {
     "工作区内路径 · 可粘贴本地或 Depot 路径",
   "files.accept.auto.merge": "接受自动合并",
   "files.accept.block.both": "采用当前块 Both",
+  "files.accept.block.theirs.then.yours": "先左后右 (Theirs + Yours)",
+  "files.accept.block.yours.then.theirs": "先右后左 (Yours + Theirs)",
   "files.accept.block.theirs": "采用当前块 Theirs",
   "files.accept.block.yours": "采用当前块 Yours",
+  "files.accept.all.theirs": "全部冲突选用来源 (Theirs)",
+  "files.accept.all.yours": "全部冲突选用本地 (Yours)",
+  "files.open.in.app.merge": "打开内置合并器",
+  "files.back.to.resolve.summary": "返回冲突概览",
+  "files.merge.whitespace.default": "空白：严格匹配",
+  "files.merge.whitespace.ignore.changes": "空白：忽略数量变化 (-db)",
+  "files.merge.whitespace.ignore.all": "空白：忽略全部空白 (-dw)",
+  "files.merge.whitespace.ignore.eol": "空白：忽略行尾差异 (-dl)",
+  "files.merge.show.base": "显示 Base 基线",
+  "files.merge.conflict.tag": "冲突 #{p1}",
+  "files.merge.resolved.tag": "已选：{p1}",
+  "files.merge.auto.theirs": "自动采纳来源 (Theirs)",
+  "files.merge.auto.yours": "自动采纳本地 (Yours)",
+  "files.merge.auto.both": "双方相同改动 (Both)",
+  "files.merge.use.theirs": "选用来源 (左)",
+  "files.merge.use.yours": "选用本地 (右)",
+  "files.merge.use.theirs.yours": "⇄ 左 + 右",
+  "files.merge.use.yours.theirs": "⇄ 右 + 左",
+  "files.merge.reset.conflict": "重置为未解决",
+  "files.merge.manual.edited":
+    "✎ 结果已手动编辑（点击上方分块按钮将按标记位置替换）",
+  "files.merge.prev.change": "上一处差异",
+  "files.merge.next.change": "下一处差异",
+  "files.merge.changes.count": "差异块 {p1}/{p2}",
+  "files.merge.expand.lines": "展开 {p1} 行未修改代码",
+  "files.merge.collapse.lines": "收起未修改代码",
+  "files.merge.error.no.longer.unresolved":
+    "该文件当前已无待解决的文本冲突（可能已完成合并解决，请直接关闭此合并窗口或页签）。",
+  "files.merge.error.not.supported.conflict":
+    "该冲突记录不是可合并的文本内容冲突（状态={p1}，类型={p2}），请返回解决冲突对话框使用常规解决策略。",
+  "files.merge.error.binary.or.move":
+    "二进制、符号链接、删除或移动类冲突不支持文本三方合并，请使用常规解决策略。",
+  "files.merge.error.missing.base":
+    "Perforce 未返回权威 Base 基线版本，无法启动三方合并。",
+  "files.merge.error.missing.theirs":
+    "Perforce 未返回权威来源（Theirs）版本，无法启动三方合并。",
   "files.added": "待添加",
   "files.after.auto.merge": "自动合并后",
   "files.already.satisfied": "已满足",
@@ -2505,6 +2553,7 @@ export const zh = {
   "pending.create.2": "新增",
   "pending.create.move.continue": "创建并移动，继续提交",
   "pending.created.cl": "已创建 CL",
+  "pending.will.create.cl": "将新建 CL：{p1}",
   "pending.creating": "正在新建…",
   "pending.current.list.snapshot": "当前列表快照",
   "pending.current.results.were.preserved.restart":
@@ -3307,6 +3356,18 @@ export const zh = {
   "workspaces.workspace.readback": "工作区回读：",
   "workspaces.workspaces.owned.by.the.current":
     "当前用户拥有的工作区，跨主机集中查看。",
+  "pending.shelf.command.completed":
+    "搁置命令已执行完成；单文件归属请以刷新后的搁置详情为准。",
+  "pending.unshelve.command.completed":
+    "取消搁置命令已执行完成；单文件状态与合并冲突请以刷新后的目标 CL 与工作区为准。",
+  "pending.existing.shelf.revisions.require.explicit":
+    "目标 CL 已存在搁置版本，需显式选择覆盖更新。",
+  "pending.the.source.shelf.does.not.contain":
+    "来源搁置中不包含所选的全部文件。",
+  "pending.selected.files.outside.changelist.scope":
+    "所选的一个或多个文件不在目标 CL 范围内。",
+  "pending.files.locked.by.another.workspace":
+    "所选文件已被其他工作区锁定，无法执行操作。",
 } as const satisfies Catalog;
 
 /** Every valid message key, derived from the Chinese catalog. */

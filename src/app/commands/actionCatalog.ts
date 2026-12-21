@@ -46,6 +46,8 @@ export const commandActions = {
   delete: { mode: "background", effects: fileState },
   revert: { mode: "background", effects: fileState },
   revertUnchanged: { mode: "background", effects: fileState },
+  reconcile: { mode: "background", effects: fileState },
+  removeFromWorkspace: { mode: "background", effects: fileState },
   diff: { mode: "view", effects: [] },
   history: { mode: "view", effects: [] },
   revgraph: { mode: "view", effects: [] },

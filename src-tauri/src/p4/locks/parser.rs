@@ -133,6 +133,16 @@ pub fn exclusive(file_type: &str) -> bool {
 }
 
 pub fn other_open_owners(value: &Value) -> Vec<String> {
+    let Some(object) = value.as_object() else {
+        return Vec::new();
+    };
+    if !object.keys().any(|key| {
+        key.starts_with("otherUser")
+            || key.starts_with("otherClient")
+            || key.starts_with("otherOpen")
+    }) {
+        return Vec::new();
+    }
     let users = indexed_map(value, "otherUser");
     let clients = indexed_map(value, "otherClient");
     let mut indices = users

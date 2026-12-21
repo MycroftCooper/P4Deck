@@ -184,10 +184,6 @@ it("connects the shared submit dialog to preflight and confirmation adapters", a
   await act(async () =>
     api.open({ kind: "submit", id: 10, count: 1, source: null }),
   );
-  await act(async () => dialogButton("重新预检").click());
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-  );
   await act(async () => dialogButton("确认提交整个 CL").click());
   expect(preflight).toHaveBeenCalledExactlyOnceWith({ changeId: 10 });
   const confirmation = confirm.mock.calls[0][0] as {
@@ -261,10 +257,6 @@ async function openSubmitDialog() {
   await harness.render(<Harness />);
   await act(async () =>
     api.open({ kind: "submit", id: 10, count: 1, source: null }),
-  );
-  await act(async () => dialogButton("重新预检").click());
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
   );
   await act(async () => dialogButton("确认提交整个 CL").click());
 }

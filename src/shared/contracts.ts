@@ -2556,9 +2556,27 @@ export interface ResolveStats {
   conflicts?: number;
 }
 
+export type ManualMergeWhitespaceMode =
+  | "default"
+  | "ignoreWhitespaceChanges"
+  | "ignoreAllWhitespace"
+  | "ignoreLineEndings";
+export type ManualMergeChunkKind =
+  "common" | "theirs" | "yours" | "both" | "conflict";
+export interface ManualMergeChunk {
+  id: number;
+  kind: ManualMergeChunkKind;
+  base: string;
+  theirs: string;
+  yours: string;
+  baseRange: [number, number];
+  theirsRange: [number, number];
+  yoursRange: [number, number];
+}
 export interface ManualMergeOpenRequest {
   depotPath: string;
   operationId?: string;
+  whitespaceMode?: ManualMergeWhitespaceMode;
 }
 export interface ManualMergeFileSnapshot {
   size: number;
@@ -2587,6 +2605,9 @@ export interface ManualMergeSession {
   lineEnding: "LF" | "CRLF" | "mixed" | "none";
   hadBom: boolean;
   unresolvedBlocks: number;
+  chunks?: ManualMergeChunk[];
+  mergeEngine?: string;
+  whitespaceMode?: ManualMergeWhitespaceMode;
   expiresAt: number;
   operationIds: string[];
 }

@@ -1,4 +1,4 @@
-import { t as translate, useIsZh } from "../../../shared/i18n";
+import { t as translate, tFor, useIsZh } from "../../../shared/i18n";
 import { formatLocalTime } from "../../../shared/lib/localTime";
 import { useColumnWidths } from "../../../app/context-menu/useColumnWidths";
 import { FixedPageHeader } from "../../../app/docking/chrome";
@@ -15,6 +15,7 @@ import { Folder, RefreshCw } from "lucide-react";
 import { FileStatusIcon } from "./FileStatusIcon";
 import { useFileMenu } from "../../../app/context-menu/useFileMenu";
 import { TableHeader } from "../../../app/context-menu/TableHeader";
+import { useTableSort } from "../../../app/context-menu/useTableSort";
 import { useDirectoryMenu } from "../../../app/context-menu/useDirectoryMenu";
 import { useContext } from "react";
 import { SelectionContext } from "../SelectionContext";
@@ -127,9 +128,28 @@ export function FileWorkbench({
     ignored: translate("files.ignored"),
     unknown: translate("files.unknown"),
   };
-  const visibleNodes = useMemo(
+  const baseVisibleNodes = useMemo(
     () => visibleWorkspaceNodes(nodes, "all", localDeleteHidden),
     [nodes, localDeleteHidden],
+  );
+  const fileComparators = useMemo(
+    () => ({
+      name: (a: WorkspaceNode, b: WorkspaceNode) =>
+        a.name.localeCompare(b.name),
+      state: (a: WorkspaceNode, b: WorkspaceNode) =>
+        a.state.localeCompare(b.state),
+      revision: (a: WorkspaceNode, b: WorkspaceNode) =>
+        (a.revision ?? 0) - (b.revision ?? 0),
+      change: (a: WorkspaceNode, b: WorkspaceNode) =>
+        (a.changelistId ?? -1) - (b.changelistId ?? -1),
+      modified: (a: WorkspaceNode, b: WorkspaceNode) =>
+        (a.modifiedAt ?? "").localeCompare(b.modifiedAt ?? ""),
+    }),
+    [],
+  );
+  const { sortedRows: visibleNodes, sort: fileSort } = useTableSort(
+    baseVisibleNodes,
+    fileComparators,
   );
   const selection = useObjectSelection(visibleNodes);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -227,6 +247,7 @@ export function FileWorkbench({
           <TableHeader
             className="file-table-head"
             resize={columns}
+            sort={fileSort}
             columns={[
               { id: "name", label: t.files },
               { id: "state", label: t.localState },
@@ -350,9 +371,12 @@ export function statusExplanation(node: WorkspaceNode, zh: boolean) {
     );
   if (status.completeness !== "complete")
     evidence.push(
-      zh
-        ? `证据${status.completeness === "error" ? "失败" : "不完整"}`
-        : `Evidence ${status.completeness}`,
+      tFor(
+        zh ? "zh-CN" : "en-US",
+        status.completeness === "error"
+          ? "files.evidence.error"
+          : "files.evidence.partial",
+      ),
     );
   evidence.push(...status.errors.map((item) => item.message));
   return evidence.join(" · ");

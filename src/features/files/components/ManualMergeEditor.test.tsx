@@ -18,6 +18,10 @@ import {
   manualMergeBlocksForTest,
   resolveManualMergeBlock,
 } from "./ManualMergeEditor";
+import {
+  buildHighlightedSegments,
+  computeIntraLineDiffRanges,
+} from "./mergeLineHighlight";
 import { setLocale } from "../../../shared/i18n";
 
 const conflict = (id: number, yours: string, theirs: string, eol = "\n") =>
@@ -123,7 +127,6 @@ it("compares the merge result against disk Yours, then advances the baseline onl
         .find((button) => button.textContent === text)!
         .click(),
     );
-  await click("Validate result");
   await click("Confirm atomic save");
   expect(closeGuard.state.mock.lastCall?.[0]).toBe("clean");
 });
@@ -202,7 +205,7 @@ const renderEditor = async (connectionKey: string) => {
   );
 };
 
-it("runs P4Merge with the editor result, fills Result, and never validates or saves", async () => {
+it("runs P4Merge with the editor result, fills Result, and never saves automatically", async () => {
   vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
     available: true,
     executable: "C:\\Program Files\\Perforce\\p4merge.exe",
@@ -214,7 +217,6 @@ it("runs P4Merge with the editor result, fills Result, and never validates or sa
     session("p4merge", "draft result\n"),
   );
   vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
-  const validate = vi.spyOn(backend, "validateManualMerge");
   const save = vi.spyOn(backend, "confirmManualMergeSave");
   const pending = deferred<ExternalMergeResult>();
   const run = vi
@@ -250,7 +252,6 @@ it("runs P4Merge with the editor result, fills Result, and never validates or sa
   expect(host.textContent).toContain(
     "Read back the P4Merge result; review it before validate/save",
   );
-  expect(validate).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -310,4 +311,233 @@ it("keeps Result intact and reports unchanged and failed P4Merge outcomes", asyn
   expect(
     (host.querySelector('[aria-label="Result"]') as HTMLTextAreaElement).value,
   ).toBe("original\n");
+});
+
+it("renders UGit-style top two-pane chunks, resolves via chunk checkboxes, and preserves manual edits", async () => {
+  vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
+    available: false,
+  });
+  const open = vi.spyOn(backend, "openManualMerge").mockResolvedValue({
+    ...session(
+      "chunks-session",
+      `line1\n${conflict(1, "yours1\n", "theirs1\n")}line3\n${conflict(2, "yours2\n", "theirs2\n")}`,
+    ),
+    base: "line1\nbase1\nline3\nbase2\n",
+    theirs: "line1\ntheirs1\nline3\ntheirs2\n",
+    yours: "line1\nyours1\nline3\nyours2\n",
+    unresolvedBlocks: 2,
+    mergeEngine: "p4-merge3",
+    chunks: [
+      {
+        id: 1,
+        kind: "common",
+        base: "line1\n",
+        theirs: "line1\n",
+        yours: "line1\n",
+        baseRange: [1, 2],
+        theirsRange: [1, 2],
+        yoursRange: [1, 2],
+      },
+      {
+        id: 2,
+        kind: "conflict",
+        base: "base1\n",
+        theirs: "theirs1\n",
+        yours: "yours1\n",
+        baseRange: [2, 3],
+        theirsRange: [2, 3],
+        yoursRange: [2, 3],
+      },
+      {
+        id: 3,
+        kind: "common",
+        base: "line3\n",
+        theirs: "line3\n",
+        yours: "line3\n",
+        baseRange: [3, 4],
+        theirsRange: [3, 4],
+        yoursRange: [3, 4],
+      },
+      {
+        id: 4,
+        kind: "conflict",
+        base: "base2\n",
+        theirs: "theirs2\n",
+        yours: "yours2\n",
+        baseRange: [4, 5],
+        theirsRange: [4, 5],
+        yoursRange: [4, 5],
+      },
+    ],
+  });
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
+  await renderEditor("chunks-session");
+
+  expect(host.textContent).toContain("p4-merge3");
+  expect(host.textContent).toContain("Conflict #1");
+  expect(host.textContent).toContain("Conflict #2");
+  const chunk2 = host.querySelector('[data-chunk-id="2"]')!;
+  const useTheirsBtn = [
+    ...chunk2.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent?.includes("Use Theirs"))!;
+  await act(async () => useTheirsBtn.click());
+
+  const resultArea = host.querySelector(
+    '[aria-label="Result"]',
+  ) as HTMLTextAreaElement;
+  expect(resultArea.value).toContain("line1\ntheirs1\nline3\n");
+  expect(manualMergeBlocksForTest(resultArea.value)).toHaveLength(1);
+
+  // Resolve remaining conflict with Left + Right
+  const chunk4 = host.querySelector('[data-chunk-id="4"]')!;
+  const useLeftRightBtn = [
+    ...chunk4.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent?.includes("Left + Right"))!;
+  await act(async () => useLeftRightBtn.click());
+  expect(resultArea.value).toBe("line1\ntheirs1\nline3\ntheirs2\nyours2\n");
+  expect(manualMergeBlocksForTest(resultArea.value)).toHaveLength(0);
+
+  // Switching whitespace mode re-queries openManualMerge with whitespaceMode
+  const wsSelect = host.querySelector(
+    'select[aria-label="Whitespace mode"]',
+  ) as HTMLSelectElement;
+  await act(async () => {
+    wsSelect.value = "ignoreWhitespaceChanges";
+    wsSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(open).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      depotPath: "//depot/file.txt",
+      whitespaceMode: "ignoreWhitespaceChanges",
+    }),
+  );
+});
+
+it("highlights syntax tokens and intra-line word differences in conflict rows", async () => {
+  const ranges = computeIntraLineDiffRanges(
+    "const count = 42; // theirs",
+    "const count = 99; // yours",
+  );
+  expect(ranges.left).toEqual([
+    { start: 14, end: 16 },
+    { start: 21, end: 27 },
+  ]);
+  expect(ranges.right).toEqual([
+    { start: 14, end: 16 },
+    { start: 21, end: 26 },
+  ]);
+
+  const segs = buildHighlightedSegments(
+    "const count = 42; // theirs",
+    ranges.left,
+  );
+  expect(segs.some((s) => s.syntax === "keyword" && s.text === "const")).toBe(
+    true,
+  );
+  expect(
+    segs.some((s) => s.syntax === "number" && s.diffChanged && s.text === "42"),
+  ).toBe(true);
+  expect(segs.some((s) => s.syntax === "comment" && s.diffChanged)).toBe(true);
+});
+
+it("folds long unchanged common chunks to 3 leading + 3 trailing lines and expands on click", async () => {
+  vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
+    available: false,
+  });
+  const twelveLines = Array.from(
+    { length: 12 },
+    (_, i) => `unchanged line ${i + 1}\n`,
+  ).join("");
+  vi.spyOn(backend, "openManualMerge").mockResolvedValue({
+    ...session("fold-session", twelveLines),
+    base: twelveLines,
+    theirs: twelveLines,
+    yours: twelveLines,
+    chunks: [
+      {
+        id: 1,
+        kind: "common",
+        base: twelveLines,
+        theirs: twelveLines,
+        yours: twelveLines,
+        baseRange: [1, 13],
+        theirsRange: [1, 13],
+        yoursRange: [1, 13],
+      },
+    ],
+  });
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
+  await renderEditor("fold-session");
+
+  expect(host.querySelectorAll(".manual-merge-aligned-row")).toHaveLength(6);
+  const foldBtn = host.querySelector<HTMLButtonElement>(
+    ".manual-merge-fold-bar button, button.manual-merge-fold-bar",
+  )!;
+  expect(foldBtn.textContent).toContain("Expand 6 unchanged lines");
+  await act(async () => foldBtn.click());
+  expect(host.querySelectorAll(".manual-merge-aligned-row")).toHaveLength(12);
+});
+
+it("restores chunk button decisions on Undo/Redo and does not glue chunks missing trailing newline", async () => {
+  vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
+    available: false,
+  });
+  vi.spyOn(backend, "openManualMerge").mockResolvedValue({
+    ...session(
+      "no-eof-session",
+      `${conflict(1, "yoursNoEof", "theirsNoEof")}\ntail\n`,
+    ),
+    base: "baseNoEof\ntail\n",
+    theirs: "theirsNoEof\ntail\n",
+    yours: "yoursNoEof\ntail\n",
+    chunks: [
+      {
+        id: 1,
+        kind: "conflict",
+        base: "baseNoEof",
+        theirs: "theirsNoEof",
+        yours: "yoursNoEof",
+        baseRange: [1, 2],
+        theirsRange: [1, 2],
+        yoursRange: [1, 2],
+      },
+      {
+        id: 2,
+        kind: "common",
+        base: "tail\n",
+        theirs: "tail\n",
+        yours: "tail\n",
+        baseRange: [2, 3],
+        theirsRange: [2, 3],
+        yoursRange: [2, 3],
+      },
+    ],
+  });
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
+  await renderEditor("no-eof-session");
+
+  const chunk1 = host.querySelector('[data-chunk-id="1"]')!;
+  const useTheirsBtn = [
+    ...chunk1.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent?.includes("Use Theirs"))!;
+  await act(async () => useTheirsBtn.click());
+
+  const resultArea = host.querySelector(
+    '[aria-label="Result"]',
+  ) as HTMLTextAreaElement;
+  expect(resultArea.value).toBe("theirsNoEof\ntail\n");
+  expect(chunk1.className).toContain("decision-theirs");
+
+  const undoBtn = host.querySelector<HTMLButtonElement>(
+    'button[aria-label="Undo"]',
+  )!;
+  await act(async () => undoBtn.click());
+  expect(chunk1.className).toContain("decision-unresolved");
+
+  const redoBtn = host.querySelector<HTMLButtonElement>(
+    'button[aria-label="Redo"]',
+  )!;
+  await act(async () => redoBtn.click());
+  expect(chunk1.className).toContain("decision-theirs");
+  expect(resultArea.value).toBe("theirsNoEof\ntail\n");
 });

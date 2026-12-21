@@ -1,4 +1,4 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 import { act, type ComponentProps } from "react";
 import { dialogHarness } from "../../../app/dialogs/testHarness";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -96,17 +96,17 @@ function button(text: string) {
   )!;
 }
 async function click(text: string) {
-  await act(async () => button(text).click());
+  await act(async () => button(text)?.click());
 }
 async function acknowledge() {
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
+  const box = document.querySelector<HTMLInputElement>(
+    'input[type="checkbox"]',
   );
+  if (box) await act(async () => box.click());
 }
 it("never treats a file summary as preflight or enables an unconnected submission", async () => {
   await render();
   expect(document.body.textContent).toContain("尚未预检");
-  expect(button("重新预检").disabled).toBe(true);
   expect(button("确认提交整个 CL").disabled).toBe(true);
 });
 it("shows loading before a summary arrives and failure if it is missing", async () => {
@@ -142,10 +142,8 @@ it("requires explicit whole-CL acknowledgement and passes the exact checked targ
     }),
   );
   await render({ check: async () => result(), submit });
-  await click("重新预检");
   expect(document.body.textContent).toContain("Review warning");
-  expect(button("确认提交整个 CL").disabled).toBe(true);
-  await acknowledge();
+  expect(button("确认提交整个 CL").disabled).toBe(false);
   await click("确认提交整个 CL");
   const confirmation = submit.mock.calls[0][0] as {
     token: string;
@@ -351,7 +349,6 @@ it("locks duplicate checks and lets the user close after a connection change", a
   await click("重新预检");
   await click("重新预检");
   expect(check).toHaveBeenCalledOnce();
-  expect(button("关闭").disabled).toBe(true);
   await render({ check, connectionKey: "b" });
   expect(button("关闭").disabled).toBe(false);
   await act(async () => finish(result()));

@@ -23,13 +23,12 @@ import type {
   StreamSwitchResult,
 } from "../../../shared/contracts";
 import {
-  acknowledgementRequired,
   guardPreset,
   useConfirmationGuard,
   useTokenExpiry,
 } from "../../../shared/confirmation";
 
-type Phase = "preflight" | "review" | "executing" | "result";
+type Phase = "review" | "executing" | "result";
 
 export function StreamSwitchDialog({
   stream,
@@ -60,27 +59,17 @@ export function StreamSwitchDialog({
   }): Promise<StreamSwitchActionLookup>;
 }) {
   const [mode, setMode] = useState<StreamSwitchMode>("viewOnly");
-  const [phase, setPhase] = useState<Phase>("preflight");
+  const [phase, setPhase] = useState<Phase>("review");
   const [plan, setPlan] = useState<StreamSwitchPreflight>();
   const [result, setResult] = useState<StreamSwitchResult>();
-  const [acknowledge, setAcknowledge] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const sequence = useRef(0);
   const operation = useRef<string | undefined>(undefined);
   const pendingRuntime = useRef<RuntimeInfo | undefined>(undefined);
   const mounted = useRef(true);
-  // One-use token, live expiry, target drift and the in-flight claim are owned
-  // by the shared confirmation guard. The warning acknowledgement stays a
-  // separate review input of this dialog and is passed into the guard, never
-  // merged into the token check.
   const guard = useConfirmationGuard(connectionKey, connectionKey);
   const preset = guardPreset("streamSwitch");
-  const missingAcknowledgement = acknowledgementRequired(preset, {
-    warnings: plan?.warnings.length ?? 0,
-  })
-    ? !acknowledge
-    : false;
   const snapshot = useMemo(
     () => ({
       stream: { ...stream },
@@ -91,6 +80,7 @@ export function StreamSwitchDialog({
 
   useEffect(() => {
     mounted.current = true;
+    void preflight(mode);
     return () => {
       mounted.current = false;
       sequence.current++;
@@ -102,21 +92,18 @@ export function StreamSwitchDialog({
   useTokenExpiry(phase === "review" ? plan?.expiresAt : undefined, () => {
     guard.settle({ blocks: ["expired"] });
     setPlan(undefined);
-    setAcknowledge(false);
     setError(t(preset.expiredMessageKey as MsgKey));
-    setPhase("preflight");
   });
 
   async function preflight(nextMode = mode) {
-    if (busy) return;
     const seq = ++sequence.current;
+    if (operation.current) void backend.cancelOperation(operation.current);
     const operationId = crypto.randomUUID();
     operation.current = operationId;
     setBusy(true);
     setError("");
     setResult(undefined);
     setPlan(undefined);
-    setAcknowledge(false);
     guard.hold(undefined);
     try {
       const next = await backend.preflightStreamSwitch({
@@ -165,16 +152,8 @@ export function StreamSwitchDialog({
   }
 
   async function confirm() {
-    if (
-      busy ||
-      !plan?.ready ||
-      !plan.targetSnapshot ||
-      (plan.warnings.length > 0 && !acknowledge)
-    )
-      return;
-    // One gate for double-click, live token, expiry, warnings acknowledgement
-    // and context drift; nothing below may dispatch without it.
-    if (!guard.begin({ missingAcknowledgement })) return;
+    if (busy || !plan?.ready || !plan.targetSnapshot) return;
+    if (!guard.begin()) return;
     const seq = ++sequence.current;
     const operationId = crypto.randomUUID();
     operation.current = operationId;
@@ -193,11 +172,10 @@ export function StreamSwitchDialog({
           t("browse.connection.identity.changed.no.stream.switch"),
         );
       let next = await backend.confirmStreamSwitch({
-        // `begin()` proved this exact reviewed token is still spendable.
         token: plan.token!,
         target: plan.targetSnapshot,
         previewDigest: plan.previewDigest,
-        acknowledgeWarnings: acknowledge,
+        acknowledgeWarnings: plan.warnings.length > 0,
         operationId,
       });
       if (!mounted.current || seq !== sequence.current) return;
@@ -224,8 +202,6 @@ export function StreamSwitchDialog({
       setResult(unknownStreamSwitchResult(operationId, String(cause)));
       setPhase("result");
     } finally {
-      // The token was spent by this dispatch (or the attempt failed); only the
-      // host readback is authoritative from here on, so it is never re-spent.
       guard.hold(undefined);
       guard.settle();
       if (seq === sequence.current) {
@@ -236,19 +212,9 @@ export function StreamSwitchDialog({
   }
 
   function reset(nextMode = mode) {
-    sequence.current++;
-    if (operation.current) void backend.cancelOperation(operation.current);
-    operation.current = undefined;
-    // Back to a fresh review: the previous review token is withdrawn.
-    guard.settle();
-    guard.hold(undefined);
-    setBusy(false);
-    setPlan(undefined);
-    setResult(undefined);
-    setAcknowledge(false);
-    setError("");
     setMode(nextMode);
-    setPhase("preflight");
+    setPhase("review");
+    void preflight(nextMode);
   }
 
   function finishAndClose() {
@@ -293,29 +259,21 @@ export function StreamSwitchDialog({
       }}
       footer={
         <>
-          {phase === "preflight" && (
-            <>
-              <button onClick={onDismiss}>{t("browse.cancel")}</button>
-              <button
-                className="primary"
-                data-dialog-autofocus
-                disabled={busy}
-                onClick={() => void preflight()}
-              >
-                {busy ? t("browse.inspecting") : t("browse.run.preflight.2")}
-              </button>
-            </>
-          )}
           {phase === "review" && (
             <>
-              <button onClick={() => reset()}>{t("browse.back")}</button>
+              <button onClick={onDismiss}>{t("browse.cancel")}</button>
+              {!busy && (!plan || error) && (
+                <button onClick={() => void preflight(mode)}>
+                  {t("browse.run.preflight.again")}
+                </button>
+              )}
               <button
                 className={mode === "sync" ? "danger" : "primary"}
                 disabled={
+                  busy ||
                   !plan?.ready ||
                   !plan.targetSnapshot ||
-                  (plan.warnings.length > 0 && !acknowledge) ||
-                  !guard.checked({ missingAcknowledgement })
+                  !guard.checked()
                 }
                 onClick={() => void confirm()}
               >
@@ -366,7 +324,7 @@ export function StreamSwitchDialog({
         {" → "}
         <code>{snapshot.stream.stream}</code>
       </div>
-      {phase === "preflight" && (
+      {phase === "review" && (
         <>
           <fieldset className="workflow-choice-grid">
             <legend>{t("browse.workspace.file.handling")}</legend>
@@ -375,7 +333,10 @@ export function StreamSwitchDialog({
                 type="radio"
                 name="stream-switch-mode"
                 checked={mode === "viewOnly"}
-                onChange={() => setMode("viewOnly")}
+                onChange={() => {
+                  setMode("viewOnly");
+                  void preflight("viewOnly");
+                }}
               />
               {t("browse.update.only.the.client.stream.leave")}
             </label>
@@ -384,7 +345,10 @@ export function StreamSwitchDialog({
                 type="radio"
                 name="stream-switch-mode"
                 checked={mode === "sync"}
-                onChange={() => setMode("sync")}
+                onChange={() => {
+                  setMode("sync");
+                  void preflight("sync");
+                }}
               />
               {t("browse.run.a.normal.sync.to.head")}
             </label>
@@ -395,58 +359,47 @@ export function StreamSwitchDialog({
               : t("browse.view.only.switching.does.not.touch")}
           </DialogNotice>
           <PreflightStatus state={preflightState} zh={zh} />
-        </>
-      )}
-      {phase === "review" && plan && (
-        <>
-          <PreflightStatus state={preflightState} zh={zh} />
-          <dl className="stream-switch-summary">
-            <div>
-              <dt>{t("browse.current")}</dt>
-              <dd>{current}</dd>
-            </div>
-            <div>
-              <dt>{t("browse.target")}</dt>
-              <dd>{plan.targetStream}</dd>
-            </div>
-            <div>
-              <dt>{t("browse.type.parent")}</dt>
-              <dd>
-                {plan.targetType || "—"} · {plan.targetParent || "—"}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("browse.opened.unresolved.local.changes")}</dt>
-              <dd>
-                {plan.risks.openedFiles} / {plan.risks.unresolvedFiles} /{" "}
-                {plan.risks.reconcileFiles}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("browse.target.size")}</dt>
-              <dd>
-                {plan.risks.targetFileCount ?? "?"} {t("browse.files")} ·{" "}
-                {plan.risks.targetFileBytes == null
-                  ? "?"
-                  : formatBytes(plan.risks.targetFileBytes)}
-              </dd>
-            </div>
-          </dl>
-          <TargetList
-            label={t("browse.risk.paths.up.to.100")}
-            paths={[...plan.blockers, ...plan.warnings].flatMap(
-              (item) => item.paths,
-            )}
-          />
-          {plan.warnings.length > 0 && (
-            <label className="workflow-checkbox">
-              <input
-                type="checkbox"
-                checked={acknowledge}
-                onChange={(event) => setAcknowledge(event.target.checked)}
+          {plan && (
+            <>
+              <dl className="stream-switch-summary">
+                <div>
+                  <dt>{t("browse.current")}</dt>
+                  <dd>{current}</dd>
+                </div>
+                <div>
+                  <dt>{t("browse.target")}</dt>
+                  <dd>{plan.targetStream}</dd>
+                </div>
+                <div>
+                  <dt>{t("browse.type.parent")}</dt>
+                  <dd>
+                    {plan.targetType || "—"} · {plan.targetParent || "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("browse.opened.unresolved.local.changes")}</dt>
+                  <dd>
+                    {plan.risks.openedFiles} / {plan.risks.unresolvedFiles} /{" "}
+                    {plan.risks.reconcileFiles}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("browse.target.size")}</dt>
+                  <dd>
+                    {plan.risks.targetFileCount ?? "?"} {t("browse.files")} ·{" "}
+                    {plan.risks.targetFileBytes == null
+                      ? "?"
+                      : formatBytes(plan.risks.targetFileBytes)}
+                  </dd>
+                </div>
+              </dl>
+              <TargetList
+                label={t("browse.risk.paths.up.to.100")}
+                paths={[...plan.blockers, ...plan.warnings].flatMap(
+                  (item) => item.paths,
+                )}
               />
-              {t("browse.i.reviewed.every.warning.and.confirm")}
-            </label>
+            </>
           )}
         </>
       )}

@@ -1,4 +1,4 @@
-import { t } from "../../../shared/i18n";
+import { t, tFor } from "../../../shared/i18n";
 import { localizeBackendError } from "../../../shared/localizeError";
 import {
   useCallback,
@@ -37,6 +37,7 @@ import type {
 } from "../../../shared/contracts";
 import { useContextMenu } from "../../../app/context-menu/ContextMenu";
 import { action, copy } from "../../../app/context-menu/bindings";
+import { useOptionalMenuEnvironment } from "../../../app/context-menu/environment";
 import { useFullTextSelection } from "../../../app/context-menu/FullTextSelection";
 import { swarmMenuAction } from "../../swarm/SwarmAction";
 import {
@@ -216,6 +217,7 @@ export function DiffView({
   const menuContextRef = useRef<MenuContext | undefined>(undefined);
   const menuAnchor = useRef<HTMLSpanElement>(null);
   const menu = useContextMenu();
+  const env = useOptionalMenuEnvironment();
   const textSelection = useFullTextSelection();
 
   const fullText: { left: string; right: string } | undefined =
@@ -556,22 +558,72 @@ export function DiffView({
       const current = menuContextRef.current;
       const targetSide = current?.side ?? "right";
       const reference = targetSide === "left" ? diff?.left : diff?.right;
+      const sidePath = reference?.depotPath ?? path;
       const label =
         targetSide === "left" ? t("browse.left") : t("browse.right");
       return {
         复制所选文本: copy(selectionText() || current?.text || ""),
         全选当前侧: {
           ...action(() => textSelection.selectAll(sideText(targetSide))),
-          label: zh
-            ? `全选${label}差异文本`
-            : `Select all diff text on the ${targetSide === "left" ? "left" : "right"}`,
+          label: tFor(zh ? "zh-CN" : "en-US", "browse.select.all.diff.side", {
+            p1: zh ? label : targetSide === "left" ? "left" : "right",
+          }),
         },
         "复制当前侧文件/修订标识": copy(
           reference ? `${reference.depotPath} · ${reference.label}` : path,
         ),
+        在工作区中定位: action(
+          () =>
+            env?.navigate({
+              id: sidePath,
+              name: sidePath.split("/").pop() || sidePath,
+              kind: "file",
+              absolutePath: "",
+              relativePath: sidePath,
+              depotPath: sidePath,
+              state: "controlled",
+            }),
+          sidePath && env?.navigate
+            ? undefined
+            : t("browse.select.a.file.or.enter"),
+        ),
+        "在 Depot 中定位": action(
+          () =>
+            env?.navigate({
+              id: sidePath,
+              name: sidePath.split("/").pop() || sidePath,
+              kind: "file",
+              absolutePath: "",
+              relativePath: sidePath,
+              depotPath: sidePath,
+              state: "controlled",
+            }),
+          sidePath && env?.navigate
+            ? undefined
+            : t("browse.select.a.file.or.enter"),
+        ),
+        打开当前侧精确版本: action(
+          () =>
+            env?.openFilePage("preview", {
+              id: sidePath,
+              name: sidePath.split("/").pop() || sidePath,
+              kind: "file",
+              absolutePath: "",
+              relativePath: sidePath,
+              depotPath: sidePath,
+              revision:
+                reference?.reference.kind === "revision"
+                  ? reference.reference.revision
+                  : undefined,
+              state: "controlled",
+            }),
+          sidePath && env?.openFilePage
+            ? undefined
+            : t("browse.select.a.file.or.enter"),
+        ),
         "在 Swarm 中打开": swarmMenuAction(runtime, zh, {
           kind: "file",
-          depotPath: reference?.depotPath ?? path,
+          depotPath: sidePath,
         }),
       };
     },

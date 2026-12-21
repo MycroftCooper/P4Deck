@@ -188,7 +188,8 @@ export function CommandBar({
 }: Props) {
   const customSubmit = useCustomSubmit(connectionKey, backend);
   const menu = useContextMenu();
-  const { preferences, openPage } = useMenuEnvironment();
+  const { preferences, openPage, openFilePage, popoutFilePage } =
+    useMenuEnvironment();
   // Defensive read: hosts/tests that provide an older UiPreferences shape must
   // keep the documented default instead of disabling confirmation entirely.
   const getLatestConfirmThreshold =
@@ -267,6 +268,25 @@ export function CommandBar({
           latest.current.targetKey === expectedTarget
         )
           onFocus({ type: "none" });
+      }
+    },
+    (depotPath) => {
+      if (popoutFilePage) {
+        popoutFilePage("merge", depotPath);
+      } else {
+        openFilePage(
+          "merge",
+          {
+            id: depotPath,
+            name: depotPath.split("/").pop() ?? depotPath,
+            kind: "file",
+            state: "conflicted",
+            absolutePath: depotPath,
+            relativePath: depotPath,
+            depotPath,
+          },
+          true,
+        );
       }
     },
   );
@@ -744,9 +764,15 @@ export function CommandBar({
         nodes,
         readSnapshot<PendingSnapshot>(pendingSnapshotKey(runtime))?.data,
       );
-    const mutation = ["add", "delete", "revert"].includes(id);
+    const mutation = [
+      "add",
+      "delete",
+      "revert",
+      "reconcile",
+      "removeFromWorkspace",
+    ].includes(id);
     if (
-      ["delete", "revert"].includes(id) ||
+      ["delete", "revert", "reconcile", "removeFromWorkspace"].includes(id) ||
       (mutation && (folders || nodes.length > 1))
     ) {
       const confirmed = await dialogs.confirm({
@@ -816,7 +842,11 @@ export function CommandBar({
     }
     if (
       target.type === "file" &&
-      (id === "checkout" || id === "add" || id === "delete")
+      (id === "checkout" ||
+        id === "add" ||
+        id === "delete" ||
+        id === "reconcile" ||
+        id === "removeFromWorkspace")
     ) {
       const request = {
         ...selectionRequest(id, nodes),

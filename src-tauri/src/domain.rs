@@ -3528,6 +3528,11 @@ pub struct ManualMergeOpenRequest {
     pub depot_path: String,
     #[serde(default)]
     pub operation_id: Option<String>,
+    /// Optional whitespace comparison flag for `p4 merge3`: `"default"` (or omitted),
+    /// `"ignoreWhitespaceChanges"` (`-db`), `"ignoreAllWhitespace"` (`-dw`), or
+    /// `"ignoreLineEndings"` (`-dl`).
+    #[serde(default)]
+    pub whitespace_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -3543,6 +3548,21 @@ pub struct ManualMergeFileSnapshot {
 pub struct ManualMergeSource {
     pub depot_path: String,
     pub revision: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ManualMergeChunk {
+    pub id: usize,
+    /// `"common"` | `"theirs"` | `"yours"` | `"both"` | `"conflict"`
+    pub kind: String,
+    pub base: String,
+    pub theirs: String,
+    pub yours: String,
+    /// 1-based inclusive/exclusive line range `[start_line, end_line)` in the normalized text.
+    pub base_range: (usize, usize),
+    pub theirs_range: (usize, usize),
+    pub yours_range: (usize, usize),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -3566,6 +3586,12 @@ pub struct ManualMergeSession {
     pub line_ending: String,
     pub had_bom: bool,
     pub unresolved_blocks: usize,
+    #[serde(default)]
+    pub chunks: Vec<ManualMergeChunk>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_engine: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whitespace_mode: Option<String>,
     pub expires_at: i64,
     pub operation_ids: Vec<String>,
 }

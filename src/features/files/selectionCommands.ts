@@ -78,7 +78,9 @@ export function selectionRequest(
     | "add"
     | "delete"
     | "revert"
-    | "revertUnchanged",
+    | "revertUnchanged"
+    | "reconcile"
+    | "removeFromWorkspace",
   nodes: WorkspaceNode[],
   operationId?: string,
   wholeChangelistId?: number,
@@ -87,6 +89,7 @@ export function selectionRequest(
   if (!targets.length) throw new Error("No selected targets");
   const recursiveAdd =
     action === "add" && targets.some((n) => n.kind === "directory");
+  const localOnly = recursiveAdd || action === "reconcile";
   return {
     operationId,
     action: recursiveAdd
@@ -97,7 +100,7 @@ export function selectionRequest(
     paths: targets.map((n) =>
       action === "add" && !recursiveAdd
         ? n.absolutePath
-        : filespec(n, recursiveAdd),
+        : filespec(n, localOnly),
     ),
     states: targets.map((n) => n.state),
     ...(action === "revert" && wholeChangelistId !== undefined

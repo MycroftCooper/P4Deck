@@ -32,6 +32,7 @@ export const pageDefinitions = {
   terminal: { key: "nav.terminal", scope: "global", target: "depot" },
   p4log: { key: "shell.p4.log", scope: "global", target: "depot" },
   diff: { key: "common.diff", scope: "file", target: "depot" },
+  merge: { key: "files.manual.merge", scope: "file", target: "depot" },
   shelf: { key: "shell.shelf.detail", scope: "file", target: "depot" },
   revgraph: { key: "files.revGraph", scope: "file", target: "depot" },
   settings: { key: "shell.settings", scope: "global", target: "depot" },
@@ -71,12 +72,24 @@ export interface ShelfComparison {
   right: Extract<RevisionReference, { kind: "shelf" }>;
   rightPath?: never;
 }
+export interface RevisionWorkspaceComparison {
+  left: number;
+  right: { kind: "workspace" };
+  rightPath?: never;
+}
 export type RevisionComparison =
-  { left: number; right: number; rightPath?: string } | ShelfComparison;
+  | { left: number; right: number; rightPath?: string }
+  | ShelfComparison
+  | RevisionWorkspaceComparison;
 export function isShelfComparison(
   value: RevisionComparison,
 ): value is ShelfComparison {
   return typeof value.right === "object" && value.right?.kind === "shelf";
+}
+export function isRevisionWorkspaceComparison(
+  value: RevisionComparison,
+): value is RevisionWorkspaceComparison {
+  return typeof value.right === "object" && value.right?.kind === "workspace";
 }
 export interface PanelTarget {
   comparison?: RevisionComparison;
@@ -110,6 +123,17 @@ function normalizeComparison(
     )
       return undefined;
     return { left: { kind }, right: { kind: "shelf", changeId } };
+  }
+  if (isRevisionWorkspaceComparison(value)) {
+    if (
+      !isDepotFilePath(path) ||
+      rightPath !== undefined ||
+      typeof left !== "number" ||
+      !Number.isSafeInteger(left) ||
+      left <= 0
+    )
+      return undefined;
+    return { left, right: { kind: "workspace" } };
   }
   if (
     typeof left !== "number" ||

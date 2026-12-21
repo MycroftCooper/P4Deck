@@ -13,6 +13,7 @@ import type { messages } from "../../shared/i18n";
 
 import { useContextMenu } from "../../app/context-menu/ContextMenu";
 import { TableHeader } from "../../app/context-menu/TableHeader";
+import { useTableSort } from "../../app/context-menu/useTableSort";
 import { action } from "../../app/context-menu/bindings";
 import { useRecordSelection } from "../../app/context-menu/useRecordSelection";
 import { appCache } from "../../shared/cache/appCache";
@@ -63,7 +64,7 @@ export function WorkspacePage({
   const items = useMemo(() => list.data ?? [], [list.data]);
   const loading = list.initialLoading || list.refreshing;
   const error = switchError || list.error;
-  const filtered = useMemo(() => {
+  const baseFiltered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return items.filter((item) =>
       [
@@ -76,6 +77,25 @@ export function WorkspacePage({
       ].some((value) => value.toLowerCase().includes(term)),
     );
   }, [items, search]);
+  const workspaceComparators = useMemo(
+    () => ({
+      name: (a: (typeof items)[number], b: (typeof items)[number]) =>
+        a.name.localeCompare(b.name),
+      owner: (a: (typeof items)[number], b: (typeof items)[number]) =>
+        a.owner.localeCompare(b.owner),
+      host: (a: (typeof items)[number], b: (typeof items)[number]) =>
+        a.host.localeCompare(b.host),
+      root: (a: (typeof items)[number], b: (typeof items)[number]) =>
+        a.root.localeCompare(b.root),
+      updated: (a: (typeof items)[number], b: (typeof items)[number]) =>
+        (a.updated ?? 0) - (b.updated ?? 0),
+    }),
+    [],
+  );
+  const { sortedRows: filtered, sort: workspaceSort } = useTableSort(
+    baseFiltered,
+    workspaceComparators,
+  );
   const menu = useContextMenu();
   const selection = useRecordSelection(
     filtered,
@@ -324,6 +344,7 @@ export function WorkspacePage({
             <TableHeader
               className="workspace-columns workspace-head"
               resize={columns}
+              sort={workspaceSort}
               columns={[
                 { id: "name", label: "Workspace" },
                 { id: "owner", label: "Owner" },

@@ -1,9 +1,12 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { emitTo } from "@tauri-apps/api/event";
 import type {
   PendingChange,
   WorkflowResult,
   WorkflowTargetSnapshot,
 } from "../../shared/contracts";
 import { invalidateData } from "../../shared/cache/dataEffects";
+import { detachedPage } from "../../app/docking/types";
 
 export interface WorkflowRefreshDetail {
   result: WorkflowResult;
@@ -50,12 +53,19 @@ export async function publishWorkflowResult(
   target: WorkflowTargetSnapshot,
   connectionKey: string,
 ) {
-  if (result.refresh.pendingChanges)
+  const detail: WorkflowRefreshDetail = { result, target, connectionKey };
+  if (result.refresh.pendingChanges) {
     window.dispatchEvent(
       new CustomEvent<WorkflowRefreshDetail>("p4deck:workflow-result", {
-        detail: { result, target, connectionKey },
+        detail,
       }),
     );
+    if (isTauri() && detachedPage) {
+      void emitTo("main", "p4deck:workflow-result", detail).catch(
+        () => undefined,
+      );
+    }
+  }
   if (result.refresh.workspaceStatus)
     await invalidateData(["workspaceStatus", "depot"], { connectionKey });
 }

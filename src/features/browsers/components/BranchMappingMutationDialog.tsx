@@ -27,11 +27,10 @@ import type {
   BranchViewLine,
   RuntimeInfo,
 } from "../../../shared/contracts";
-import { useTokenExpiry } from "../../../shared/confirmation";
 import { useOperationSession } from "../../../shared/operationSession";
 import { validateBranchDraft, validateBranchView } from "../branchMappingModel";
 
-type Phase = "edit" | "checking" | "review" | "running" | "result";
+type Phase = "edit" | "running" | "result";
 
 const blankLine = (): BranchViewLine => ({
   modifier: "map",
@@ -111,7 +110,6 @@ export function BranchMappingMutationDialog({
   const [preflight, setPreflight] = useState<BranchMutationPreflight>();
   const [result, setResult] = useState<BranchMutationResult>();
   const [error, setError] = useState("");
-  const [acknowledgeDelete, setAcknowledgeDelete] = useState(false);
   const session = useOperationSession();
   // Latest operation id, so explicit cancel can withdraw the host operation.
   const activeOperation = useRef<string | undefined>(undefined);
@@ -141,14 +139,8 @@ export function BranchMappingMutationDialog({
     setPhase("edit");
   }, [connectionKey, session]);
 
-  useTokenExpiry(phase === "review" ? preflight?.expiresAt : undefined, () => {
+  const updateLine = (index: number, value: BranchViewLine) => {
     setPreflight(undefined);
-    setAcknowledgeDelete(false);
-    setError(t("browse.the.preflight.expired.inspect.the.branch"));
-    setPhase("edit");
-  });
-
-  const updateLine = (index: number, value: BranchViewLine) =>
     setDraft((current) =>
       current
         ? {
@@ -159,8 +151,10 @@ export function BranchMappingMutationDialog({
           }
         : current,
     );
+  };
 
-  const moveLine = (index: number, delta: -1 | 1) =>
+  const moveLine = (index: number, delta: -1 | 1) => {
+    setPreflight(undefined);
     setDraft((current) => {
       if (!current) return current;
       const target = index + delta;
@@ -169,44 +163,7 @@ export function BranchMappingMutationDialog({
       [view[index], view[target]] = [view[target], view[index]];
       return { ...current, view };
     });
-
-  async function runPreflight() {
-    if (
-      phase === "checking" ||
-      phase === "running" ||
-      editingBlocked ||
-      !name ||
-      draftIssues.length ||
-      lineIssues.length
-    )
-      return;
-    const lease = session.start("preflight");
-    activeOperation.current = lease.operationId;
-    setPhase("checking");
-    setError("");
-    setResult(undefined);
-    setPreflight(undefined);
-    setAcknowledgeDelete(false);
-    try {
-      const value = await backend.preflightBranchMappingMutation({
-        mode,
-        name,
-        desired: mode === "delete" ? undefined : draft,
-        operationId: lease.operationId,
-      });
-      if (!session.isCurrent(lease)) return;
-      setPreflight(value);
-      setPhase("review");
-    } catch (cause) {
-      if (session.isCurrent(lease)) {
-        setError(String(cause));
-        setPhase("edit");
-      }
-    } finally {
-      if (session.isCurrent(lease)) activeOperation.current = undefined;
-      session.finish(lease);
-    }
-  }
+  };
 
   /** One same-operationId receipt lookup. Settled means persisted, never success. */
   async function recover(
@@ -231,7 +188,7 @@ export function BranchMappingMutationDialog({
     return undefined;
   }
 
-  function commit(value: BranchMutationResult) {
+  function commit(value: BranchMutationResult, confirmedName?: string) {
     setResult(value);
     if (value.outcome === "succeeded") setSavedDraft(JSON.stringify(draft));
     setPhase("result");
@@ -239,70 +196,103 @@ export function BranchMappingMutationDialog({
       onResult(
         value,
         value.outcome === "succeeded" && mode !== "delete"
-          ? preflight?.name
+          ? (confirmedName ?? preflight?.name)
           : undefined,
       );
   }
 
   async function confirm() {
     if (
-      phase !== "review" ||
-      !preflight?.ready ||
-      !preflight.token ||
-      !preflight.target ||
-      preflight.expiresAt <= Date.now() ||
-      (mode === "delete" && !acknowledgeDelete)
+      phase === "running" ||
+      editingBlocked ||
+      !name ||
+      draftIssues.length ||
+      lineIssues.length
     )
       return;
-    const lease = session.start("dispatch");
-    activeOperation.current = lease.operationId;
+    const preflightLease = session.start("preflight");
+    activeOperation.current = preflightLease.operationId;
     setPhase("running");
     setError("");
+    setResult(undefined);
+    setPreflight(undefined);
+    let preflightValue: BranchMutationPreflight;
+    try {
+      preflightValue = await backend.preflightBranchMappingMutation({
+        mode,
+        name,
+        desired: mode === "delete" ? undefined : draft,
+        operationId: preflightLease.operationId,
+      });
+    } catch (cause) {
+      if (session.isCurrent(preflightLease)) {
+        activeOperation.current = undefined;
+        setError(String(cause));
+        setPhase("edit");
+      }
+      session.finish(preflightLease);
+      return;
+    }
+    if (!session.isCurrent(preflightLease)) {
+      session.finish(preflightLease);
+      return;
+    }
+    session.finish(preflightLease);
+    setPreflight(preflightValue);
+    if (
+      !preflightValue.ready ||
+      !preflightValue.token ||
+      !preflightValue.target ||
+      preflightValue.expiresAt <= Date.now()
+    ) {
+      activeOperation.current = undefined;
+      setPhase("edit");
+      return;
+    }
+
+    const lease = session.start("dispatch");
+    activeOperation.current = lease.operationId;
     let dispatching: ConnectionSnapshot | undefined;
     try {
-      // The exact dispatching connection is captured once and reused by the
-      // same-operationId receipt lookup; it is never a retry identity.
       dispatching = await (
         connectionProvider ?? (() => backend.companySubmitConnectionSnapshot())
       )();
       if (!session.isCurrent(lease)) return;
-      if (!branchConnectionMatchesTarget(preflight.target, dispatching))
+      if (!branchConnectionMatchesTarget(preflightValue.target, dispatching))
         throw new Error(
           t("browse.connection.identity.changed.no.branch.mapping"),
         );
       let value = await backend.confirmBranchMappingMutation({
-        token: preflight.token,
-        target: preflight.target,
-        previewDigest: preflight.previewDigest,
-        acknowledgeDangerousDelete: mode === "delete" && acknowledgeDelete,
+        token: preflightValue.token,
+        target: preflightValue.target,
+        previewDigest: preflightValue.previewDigest,
+        acknowledgeDangerousDelete: mode === "delete",
         operationId: lease.operationId,
       });
       if (!session.isCurrent(lease)) return;
-      // Unknown may have applied: query the durable receipt once by identity.
       if (value.outcome === "unknown")
         value = (await recover(lease.operationId, dispatching)) ?? value;
       if (!session.isCurrent(lease)) return;
-      commit(value);
+      commit(value, preflightValue.name);
     } catch (cause) {
-      if (!session.isCurrent(lease)) return;
-      const recovered = dispatching
-        ? await recover(lease.operationId, dispatching)
-        : undefined;
-      if (!session.isCurrent(lease)) return;
-      if (recovered) {
-        commit(recovered);
-        return;
+      if (session.isCurrent(lease)) {
+        const recovered = dispatching
+          ? await recover(lease.operationId, dispatching)
+          : undefined;
+        if (!session.isCurrent(lease)) return;
+        if (recovered) {
+          commit(recovered, preflightValue.name);
+          return;
+        }
+        const fallback = unknownBranchMutationResult(
+          lease.operationId,
+          String(cause),
+        );
+        setError(String(cause));
+        setResult(fallback);
+        setPhase("result");
+        onResult(fallback);
       }
-      // Transport failure is unknown, not "not applied"; refresh once and keep
-      // the uncertainty explicit.
-      const fallback = unknownBranchMutationResult(
-        lease.operationId,
-        String(cause),
-      );
-      setError(String(cause));
-      setResult(fallback);
-      setPhase("result");
-      onResult(fallback);
     } finally {
       if (session.isCurrent(lease)) activeOperation.current = undefined;
       session.finish(lease);
@@ -310,14 +300,12 @@ export function BranchMappingMutationDialog({
   }
 
   function reset() {
-    // Back to edit withdraws whatever the dialog still owns.
-    session.cancel("preflight");
-    session.cancel("dispatch");
+    session.invalidate("preflight");
+    session.invalidate("dispatch");
     activeOperation.current = undefined;
     setPreflight(undefined);
     setResult(undefined);
     setError("");
-    setAcknowledgeDelete(false);
     setPhase("edit");
   }
 
@@ -327,11 +315,13 @@ export function BranchMappingMutationDialog({
       : mode === "edit"
         ? t("browse.edit.branch.mapping")
         : t("browse.delete.branch.mapping");
-  const busy = phase === "checking" || phase === "running";
+
+  const busy = phase === "running";
   const observed = branchObservedSummary(result?.observed);
+
   const preflightState = busy
     ? ({ kind: "checking" } as const)
-    : error
+    : error && phase === "edit"
       ? ({ kind: "failed", message: error } as const)
       : preflight
         ? ({
@@ -366,35 +356,8 @@ export function BranchMappingMutationDialog({
                   editingBlocked ||
                   !name ||
                   !!draftIssues.length ||
-                  !!lineIssues.length
-                }
-                onClick={() => void runPreflight()}
-              >
-                {t("browse.run.preflight")}
-              </button>
-            </>
-          )}
-          {phase === "checking" && (
-            <button
-              onClick={() =>
-                activeOperation.current &&
-                backend.cancelOperation(activeOperation.current)
-              }
-            >
-              {t("browse.cancel.preflight")}
-            </button>
-          )}
-          {phase === "review" && (
-            <>
-              <button onClick={reset}>{t("browse.back.to.edit")}</button>
-              <button
-                className={mode === "delete" ? "danger" : "primary"}
-                disabled={
-                  !preflight?.ready ||
-                  !preflight.token ||
-                  !preflight.target ||
-                  preflight.expiresAt <= Date.now() ||
-                  (mode === "delete" && !acknowledgeDelete)
+                  !!lineIssues.length ||
+                  Boolean(preflight && !preflight.ready)
                 }
                 onClick={() => void confirm()}
               >
@@ -437,7 +400,9 @@ export function BranchMappingMutationDialog({
         {" · "}
         {runtime.context.server} · {runtime.context.user}
       </div>
-      <PreflightStatus zh={zh} state={preflightState} />
+      {(busy || error || preflight) && (
+        <PreflightStatus zh={zh} state={preflightState} />
+      )}
 
       {phase === "edit" && mode === "delete" && (
         <DialogNotice error>
@@ -460,9 +425,10 @@ export function BranchMappingMutationDialog({
                 value={draft.name}
                 disabled={mode === "edit"}
                 maxLength={128}
-                onChange={(event) =>
-                  setDraft({ ...draft, name: event.target.value })
-                }
+                onChange={(event) => {
+                  setPreflight(undefined);
+                  setDraft({ ...draft, name: event.target.value });
+                }}
               />
             </label>
             <label>
@@ -475,18 +441,20 @@ export function BranchMappingMutationDialog({
                 aria-label="Description"
                 value={draft.description}
                 maxLength={4096}
-                onChange={(event) =>
-                  setDraft({ ...draft, description: event.target.value })
-                }
+                onChange={(event) => {
+                  setPreflight(undefined);
+                  setDraft({ ...draft, description: event.target.value });
+                }}
               />
             </label>
             <label className="workflow-checkbox">
               <input
                 type="checkbox"
                 checked={draft.locked}
-                onChange={(event) =>
-                  setDraft({ ...draft, locked: event.target.checked })
-                }
+                onChange={(event) => {
+                  setPreflight(undefined);
+                  setDraft({ ...draft, locked: event.target.checked });
+                }}
               />
               {t("browse.lock.mapping")}
             </label>
@@ -503,9 +471,10 @@ export function BranchMappingMutationDialog({
             </div>
             <button
               disabled={draft.view.length >= 512}
-              onClick={() =>
-                setDraft({ ...draft, view: [...draft.view, blankLine()] })
-              }
+              onClick={() => {
+                setPreflight(undefined);
+                setDraft({ ...draft, view: [...draft.view, blankLine()] });
+              }}
             >
               <Plus size={14} /> {t("browse.add.line")}
             </button>
@@ -579,12 +548,13 @@ export function BranchMappingMutationDialog({
                     <button
                       aria-label={`Delete View line ${index + 1}`}
                       disabled={draft.view.length === 1}
-                      onClick={() =>
+                      onClick={() => {
+                        setPreflight(undefined);
                         setDraft({
                           ...draft,
                           view: draft.view.filter((_, row) => row !== index),
-                        })
-                      }
+                        });
+                      }}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -598,49 +568,6 @@ export function BranchMappingMutationDialog({
               ))}
             </ol>
           </div>
-        </div>
-      )}
-
-      {phase === "review" && preflight && (
-        <div className="branch-preflight-review">
-          <DialogNotice>
-            {t("browse.one.use.token.remaining")} ·{" "}
-            {Math.max(0, Math.ceil((preflight.expiresAt - Date.now()) / 1000))}s
-          </DialogNotice>
-          <dl>
-            <div>
-              <dt>Mode</dt>
-              <dd>{preflight.mode}</dd>
-            </div>
-            <div>
-              <dt>Name</dt>
-              <dd>{preflight.name}</dd>
-            </div>
-            <div>
-              <dt>Owner</dt>
-              <dd>
-                {preflight.desired?.owner ?? preflight.current?.owner ?? "—"}
-              </dd>
-            </div>
-            <div>
-              <dt>View lines</dt>
-              <dd>
-                {preflight.desired?.view.length ??
-                  preflight.current?.view.length ??
-                  0}
-              </dd>
-            </div>
-          </dl>
-          {mode === "delete" && (
-            <label className="workflow-checkbox danger-check">
-              <input
-                type="checkbox"
-                checked={acknowledgeDelete}
-                onChange={(event) => setAcknowledgeDelete(event.target.checked)}
-              />
-              {t("browse.i.permanently.deletes")}
-            </label>
-          )}
         </div>
       )}
 

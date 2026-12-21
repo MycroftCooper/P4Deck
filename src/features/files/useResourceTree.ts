@@ -69,10 +69,15 @@ export function useResourceTree(
             key: localWorkspaceQuery(connectionKey, path || undefined).queryKey,
             validate: isWorkspaceListing,
           },
-          {
-            key: workspaceQuery(connectionKey, path || undefined).queryKey,
-            validate: isWorkspaceListing,
-          },
+          ...(statusReady
+            ? [
+                {
+                  key: workspaceQuery(connectionKey, path || undefined)
+                    .queryKey,
+                  validate: isWorkspaceListing,
+                },
+              ]
+            : []),
         ]
       : [
           {
@@ -123,7 +128,14 @@ export function useResourceTree(
     return () => {
       live = false;
     };
-  }, [cacheState.keys, cacheState.owner, enabled, owner, pathSignature]);
+  }, [
+    cacheState.keys,
+    cacheState.owner,
+    enabled,
+    owner,
+    pathSignature,
+    statusReady,
+  ]);
   const directories = useQueries(
     {
       queries:

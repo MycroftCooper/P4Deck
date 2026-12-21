@@ -599,6 +599,15 @@
   flex: 0 0 auto;
   min-width: 160px;
 }
+.resolve-action-buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.resolve-action-buttons > button {
+  min-width: 140px;
+}
 .resolve-preview-empty {
   padding: 30px;
   color: var(--text-muted);

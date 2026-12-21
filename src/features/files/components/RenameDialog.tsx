@@ -29,7 +29,7 @@ const reasons: Record<RenamePathError, string> = {
   descendant: t("files.a.move.into"),
 };
 
-type Phase = "preview" | "checking" | "review" | "confirming" | "result";
+type Phase = "preview" | "confirming" | "result";
 
 export function RenameDialog({
   node,
@@ -96,44 +96,48 @@ export function RenameDialog({
   const dismiss = () =>
     phase === "confirming"
       ? undefined
-      : target !== from || phase !== "preview"
+      : target !== from
         ? setDiscard(true)
         : onDismiss();
 
-  async function preview() {
-    if (error || blockedInput || phase === "checking") return;
-    const lease = session.start("preflight");
+  async function confirm() {
+    if (error || blockedInput || phase === "confirming") return;
+    const preflightLease = session.start("preflight");
     setFailure("");
     setPreflight(undefined);
     setResult(undefined);
-    setPhase("checking");
+    setPhase("confirming");
+    let preflightValue: RenameMovePreflight;
     try {
-      const value = await check({
+      preflightValue = await check({
         sourcePath: from,
         targetPath: target,
         targetChangeId,
-        operationId: lease.operationId,
+        operationId: preflightLease.operationId,
       });
-      if (!session.isCurrent(lease)) return;
-      setPreflight(value);
-      setPhase("review");
     } catch (cause) {
-      if (!session.isCurrent(lease)) return;
-      setFailure(String(cause));
-      setPhase("preview");
-    } finally {
-      session.finish(lease);
-    }
-  }
-
-  async function confirm() {
-    if (
-      phase !== "review" ||
-      !preflight?.ready ||
-      !preflight.token ||
-      !preflight.targetSnapshot
-    )
+      if (session.isCurrent(preflightLease)) {
+        setFailure(String(cause));
+        setPhase("preview");
+      }
+      session.finish(preflightLease);
       return;
+    }
+    if (!session.isCurrent(preflightLease)) {
+      session.finish(preflightLease);
+      return;
+    }
+    session.finish(preflightLease);
+    setPreflight(preflightValue);
+    if (
+      !preflightValue.ready ||
+      !preflightValue.token ||
+      !preflightValue.targetSnapshot
+    ) {
+      setPhase("preview");
+      return;
+    }
+
     const lease = session.start("dispatch");
     const operationId = lease.operationId;
     dispatchOperation.current = operationId;
@@ -143,13 +147,11 @@ export function RenameDialog({
       fromPath: from,
       toPath: target,
     });
-    setFailure("");
-    setPhase("confirming");
     try {
       const value = await execute({
-        token: preflight.token,
-        target: preflight.targetSnapshot,
-        previewDigest: preflight.previewDigest,
+        token: preflightValue.token,
+        target: preflightValue.targetSnapshot,
+        previewDigest: preflightValue.previewDigest,
         operationId,
       });
       if (!session.isCurrent(lease)) return;
@@ -193,6 +195,8 @@ export function RenameDialog({
     }
   }
 
+  const blockedByPreflight = Boolean(preflight && !preflight.ready);
+
   const footer =
     phase === "confirming" ? (
       <>
@@ -210,31 +214,15 @@ export function RenameDialog({
       <button className="primary" onClick={onDismiss}>
         {t("files.close")}
       </button>
-    ) : phase === "review" ? (
-      <>
-        <button onClick={dismiss}>{t("files.cancel")}</button>
-        <button onClick={() => void preview()}>{t("files.run.again")}</button>
-        <button
-          className="primary"
-          disabled={
-            !preflight?.ready || !preflight.token || !preflight.targetSnapshot
-          }
-          onClick={() => void confirm()}
-        >
-          {t("files.confirm.rename.move")}
-        </button>
-      </>
     ) : (
       <>
         <button onClick={dismiss}>{t("files.cancel")}</button>
         <button
           className="primary"
-          disabled={!!error || blockedInput || phase === "checking"}
-          onClick={() => void preview()}
+          disabled={!!error || blockedInput || blockedByPreflight}
+          onClick={() => void confirm()}
         >
-          {phase === "checking"
-            ? t("files.checking")
-            : t("files.preview.and.review")}
+          {t("files.confirm.rename.move")}
         </button>
       </>
     );
@@ -248,9 +236,6 @@ export function RenameDialog({
       onRequestClose={dismiss}
       footer={footer}
     >
-      <div className="workflow-context">
-        {t("files.phase")} · {phase}
-      </div>
       <label>
         {t("files.source.path")}
         <input readOnly value={from} />
@@ -291,44 +276,11 @@ export function RenameDialog({
           {tFor(zh ? "zh-CN" : "en-US", reasons[error] as MsgKey)}
         </DialogNotice>
       )}
-      {phase === "checking" && (
-        <DialogNotice>{t("files.reading.the.p4.snapshot")}</DialogNotice>
-      )}
       {preflight && (
         <section
           className="workflow-review"
           aria-label={t("files.preflight.result")}
         >
-          <h3>{t("files.mapping.and.state")}</h3>
-          <dl>
-            <dt>{t("files.source.depot")}</dt>
-            <dd>{preflight.source?.depotPath ?? "—"}</dd>
-            <dt>{t("files.source.local")}</dt>
-            <dd>{preflight.source?.localPath ?? "—"}</dd>
-            <dt>{t("files.target.depot")}</dt>
-            <dd>{preflight.target?.depotPath ?? "—"}</dd>
-            <dt>{t("files.target.local")}</dt>
-            <dd>{preflight.target?.localPath ?? "—"}</dd>
-            <dt>{t("files.opened.action.cl")}</dt>
-            <dd>
-              {preflight.sourceState
-                ? `${preflight.sourceState.action} / ${preflight.sourceState.changeId || "Default"}`
-                : "—"}
-            </dd>
-            <dt>{t("files.target.cl")}</dt>
-            <dd>
-              {preflight.targetChangeId || "Default"} ·{" "}
-              {preflight.targetChangeValid
-                ? t("files.valid")
-                : t("files.invalid")}
-            </dd>
-            <dt>{t("files.target.exists")}</dt>
-            <dd>{preflight.targetExists ? t("files.yes") : t("files.no")}</dd>
-            <dt>{t("files.case.only.risk")}</dt>
-            <dd>
-              {preflight.caseOnlyRisk ? t("files.blocked.2") : t("files.none")}
-            </dd>
-          </dl>
           {preflight.blockers.map((item) => (
             <DialogNotice error key={`${item.code}:${item.message}`}>
               {item.message}
@@ -339,11 +291,6 @@ export function RenameDialog({
               {item.message}
             </DialogNotice>
           ))}
-          {preflight.ready && (
-            <DialogNotice>
-              {t("files.preflight.passed.the.token.is.one")}
-            </DialogNotice>
-          )}
         </section>
       )}
       {phase === "confirming" && (

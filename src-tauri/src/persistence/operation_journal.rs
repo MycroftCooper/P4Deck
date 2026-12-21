@@ -121,7 +121,7 @@ impl OperationJournal {
               started_at TEXT NOT NULL, finished_at TEXT, log_reference TEXT
             );
             CREATE INDEX IF NOT EXISTS operation_journal_order ON operation_journal(started_at DESC, operation_id DESC);
-            UPDATE operation_journal SET state='interrupted', failure='interrupted', finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE state IN ('queued','running');")
+            UPDATE operation_journal SET state=CASE WHEN category='query' THEN 'cancelled' ELSE 'interrupted' END, failure=CASE WHEN category='query' THEN 'cancelled' ELSE 'interrupted' END, finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE state IN ('queued','running') OR (category='query' AND state='interrupted');")
             .map_err(|e| e.to_string())?;
         let journal = Self {
             connection: Mutex::new(connection),

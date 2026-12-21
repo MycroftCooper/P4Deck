@@ -1,16 +1,24 @@
 import { t } from "../../../shared/i18n";
 import { TableHeader } from "../../../app/context-menu/TableHeader";
+import { useTableSort } from "../../../app/context-menu/useTableSort";
 import { useColumnWidths } from "../../../app/context-menu/useColumnWidths";
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useContextMenu } from "../../../app/context-menu/ContextMenu";
-import { copy } from "../../../app/context-menu/bindings";
+import { action, copy } from "../../../app/context-menu/bindings";
+import {
+  SyncDialog,
+  type SyncDialogRequest,
+} from "../../files/components/SyncDialog";
+import { commandActions } from "../../../app/commands/actionCatalog";
+import { invalidateData } from "../../../shared/cache/dataEffects";
 import { useRecordSelection } from "../../../app/context-menu/useRecordSelection";
 import { FileStatusIcon } from "../../files/components/FileStatusIcon";
 import { useMenuEnvironment } from "../../../app/context-menu/environment";
@@ -42,8 +50,25 @@ export function RevisionFileList({
   const {
     preferences: { zh },
   } = env;
-  const selection = useRecordSelection(
+  const fileComparators = useMemo(
+    () => ({
+      path: (a: RevisionFileTarget, b: RevisionFileTarget) =>
+        a.depotPath.localeCompare(b.depotPath),
+      type: (a: RevisionFileTarget, b: RevisionFileTarget) =>
+        (a.fileType ?? "").localeCompare(b.fileType ?? ""),
+      action: (a: RevisionFileTarget, b: RevisionFileTarget) =>
+        (a.action ?? "").localeCompare(b.action ?? ""),
+      revision: (a: RevisionFileTarget, b: RevisionFileTarget) =>
+        (a.revision ?? 0) - (b.revision ?? 0),
+    }),
+    [],
+  );
+  const { sortedRows: sortedFiles, sort: fileSort } = useTableSort(
     files,
+    fileComparators,
+  );
+  const selection = useRecordSelection(
+    sortedFiles,
     (file) => `${file.depotPath}#${file.revision}`,
     scope,
   );
@@ -96,8 +121,9 @@ export function RevisionFileList({
     );
   });
   const [activeIndex, setActiveIndex] = useState(0);
+  const [syncRequest, setSyncRequest] = useState<SyncDialogRequest>();
   const virtualizer = useVirtualizer({
-    count: files.length,
+    count: sortedFiles.length,
     getScrollElement: () => outerScroll?.current ?? scrollRef.current,
     scrollMargin: outerScroll ? scrollMargin : 0,
     // Rows start below the sticky header inside the same scroll box.
@@ -114,10 +140,10 @@ export function RevisionFileList({
         // header, which is what `start` is offset by once the virtualizer boots.
         const base = outerScroll ? scrollMargin : 34;
         return Array.from(
-          { length: Math.min(files.length, 14) },
+          { length: Math.min(sortedFiles.length, 14) },
           (_, index) => ({
             index,
-            key: `${files[index].depotPath}#${files[index].revision ?? "unknown"}`,
+            key: `${sortedFiles[index].depotPath}#${sortedFiles[index].revision ?? "unknown"}`,
             start: base + index * 40,
             size: 40,
             end: base + (index + 1) * 40,
@@ -129,8 +155,8 @@ export function RevisionFileList({
     setActiveIndex(0);
   }, [scope]);
   const focusIndex = (index: number) => {
-    if (!files.length) return;
-    const next = Math.max(0, Math.min(index, files.length - 1));
+    if (!sortedFiles.length) return;
+    const next = Math.max(0, Math.min(index, sortedFiles.length - 1));
     setActiveIndex(next);
     virtualizer.scrollToIndex(next, { align: "auto" });
     requestAnimationFrame(() =>
@@ -145,6 +171,16 @@ export function RevisionFileList({
       style={{ overflowX: "auto", minWidth: 0 }}
       aria-label={t("pending.submitted.files")}
     >
+      {syncRequest && (
+        <SyncDialog
+          request={syncRequest}
+          connectionKey={env.connectionKey}
+          demo={demo}
+          zh={zh}
+          onDismiss={() => setSyncRequest(undefined)}
+          onRefresh={() => invalidateData(commandActions.getRevision.effects)}
+        />
+      )}
       {demo && (
         <p className="preview-note">
           {t("pending.these.are.simulated.browser.mock")}
@@ -171,8 +207,9 @@ export function RevisionFileList({
         <TableHeader
           className="workspace-head"
           resize={resize}
+          sort={fileSort}
           columns={[
-            { id: "icon", label: "" },
+            { id: "icon", label: "", sortable: false },
             { id: "path", label: t("pending.path") },
             ...(showFileType ? [{ id: "type", label: t("pending.type") }] : []),
             { id: "action", label: t("pending.action") },
@@ -182,11 +219,11 @@ export function RevisionFileList({
         <div
           className="revision-file-spacer"
           style={{
-            height: `${outerScroll ? files.length * 40 : virtualizer.getTotalSize() || files.length * 40}px`,
+            height: `${outerScroll ? sortedFiles.length * 40 : virtualizer.getTotalSize() || sortedFiles.length * 40}px`,
           }}
         >
           {visibleRows.map((row) => {
-            const file = files[row.index];
+            const file = sortedFiles[row.index];
             const exactRevision =
               file.revision === undefined
                 ? undefined
@@ -197,6 +234,126 @@ export function RevisionFileList({
                 "复制 Depot 路径": copy(file.depotPath),
                 复制精确修订标识: copy(exactRevision),
                 "复制所属 CL 编号": copy(file.changeId),
+                文件历史: action(() =>
+                  env.openFilePage("history", {
+                    id: file.depotPath,
+                    name: file.depotPath.split("/").pop() || file.depotPath,
+                    kind: "file",
+                    absolutePath: "",
+                    relativePath: file.depotPath,
+                    depotPath: file.depotPath,
+                    state: "controlled",
+                  }),
+                ),
+                修订图: action(() =>
+                  env.openFilePage("revgraph", {
+                    id: file.depotPath,
+                    name: file.depotPath.split("/").pop() || file.depotPath,
+                    kind: "file",
+                    absolutePath: "",
+                    relativePath: file.depotPath,
+                    depotPath: file.depotPath,
+                    state: "controlled",
+                  }),
+                ),
+                在工作区中定位: action(() =>
+                  env.navigate({
+                    id: file.depotPath,
+                    name: file.depotPath.split("/").pop() || file.depotPath,
+                    kind: "file",
+                    absolutePath: "",
+                    relativePath: file.depotPath,
+                    depotPath: file.depotPath,
+                    state: "controlled",
+                  }),
+                ),
+                "在 Depot 中定位": action(() =>
+                  env.navigate({
+                    id: file.depotPath,
+                    name: file.depotPath.split("/").pop() || file.depotPath,
+                    kind: "file",
+                    absolutePath: "",
+                    relativePath: file.depotPath,
+                    depotPath: file.depotPath,
+                    state: "controlled",
+                  }),
+                ),
+                查看此修订: action(() =>
+                  env.openFilePage("preview", {
+                    id: file.depotPath,
+                    name: file.depotPath.split("/").pop() || file.depotPath,
+                    kind: "file",
+                    absolutePath: "",
+                    relativePath: file.depotPath,
+                    depotPath: file.depotPath,
+                    revision: file.revision,
+                    state: "controlled",
+                  }),
+                ),
+                在新页签查看此修订: action(() =>
+                  env.openFilePage(
+                    "preview",
+                    {
+                      id: file.depotPath,
+                      name: file.depotPath.split("/").pop() || file.depotPath,
+                      kind: "file",
+                      absolutePath: "",
+                      relativePath: file.depotPath,
+                      depotPath: file.depotPath,
+                      revision: file.revision,
+                      state: "controlled",
+                    },
+                    true,
+                  ),
+                ),
+                与上一修订比较: action(
+                  () =>
+                    env.openComparison?.(file.depotPath, {
+                      left: (file.revision ?? 2) - 1,
+                      right: file.revision ?? 2,
+                    }),
+                  file.revision !== undefined &&
+                    file.revision > 1 &&
+                    env.openComparison
+                    ? undefined
+                    : t("browse.select.valid.revisions"),
+                ),
+                与工作副本比较: action(
+                  () =>
+                    env.openComparison?.(file.depotPath, {
+                      left: file.revision ?? 1,
+                      right: { kind: "workspace" },
+                    }),
+                  file.revision !== undefined &&
+                    file.revision > 0 &&
+                    env.openComparison
+                    ? undefined
+                    : t("browse.select.valid.revisions"),
+                ),
+                "获取此修订…": action(
+                  (source) =>
+                    setSyncRequest({
+                      nodes: [
+                        {
+                          id: file.depotPath,
+                          name:
+                            file.depotPath.split("/").pop() || file.depotPath,
+                          kind: "file",
+                          absolutePath: "",
+                          relativePath: file.depotPath,
+                          depotPath: file.depotPath,
+                          state: "controlled",
+                        },
+                      ],
+                      revisionMode: "choose",
+                      fixedRevision: file.revision,
+                      scopeLabel: exactRevision ?? file.depotPath,
+                      source: source ?? null,
+                    }),
+                  file.revision !== undefined && file.revision > 0
+                    ? undefined
+                    : t("browse.connection.file.revision"),
+                ),
                 "在 Swarm 中打开": swarmMenuAction(env.runtime, zh, {
                   kind: "file",
                   depotPath: file.depotPath,
@@ -220,7 +377,7 @@ export function RevisionFileList({
                 ),
               }),
               {
-                title: `${demo ? "模拟 · " : ""}${exactRevision ?? file.depotPath}`,
+                title: `${demo ? t("pending.simulated.prefix") : ""}${exactRevision ?? file.depotPath}`,
                 onOpen: () => selection.context(file),
               },
             );
@@ -257,7 +414,7 @@ export function RevisionFileList({
                     focusIndex(0);
                   } else if (event.key === "End") {
                     event.preventDefault();
-                    focusIndex(files.length - 1);
+                    focusIndex(sortedFiles.length - 1);
                   } else {
                     selection.keyboard(file, event);
                   }

@@ -384,7 +384,11 @@ impl WorkflowRepository {
                 parser::mappings(&result.events)
             })
             .unwrap_or_default();
-        let mut modified_paths = self
+        // Only unopened local modifications (`p4 diff -se`) risk clobbering
+        // untracked edits when unshelving. Opened files (`p4 diff -sa`) are
+        // scheduled for `p4 resolve` by `p4 unshelve` without overwriting the
+        // workspace file, so they must not be blocked here.
+        let modified_paths = self
             .raw_named(
                 &target_context,
                 command::modified_paths(&paths, false)?,
@@ -397,22 +401,6 @@ impl WorkflowRepository {
                 parser::path_output(&result.events)
             })
             .unwrap_or_default();
-        let opened_modified = self
-            .raw_named(
-                &target_context,
-                command::modified_paths(&paths, true)?,
-                format!("{prefix}-modified-opened"),
-                app,
-            )
-            .await
-            .map(|result| {
-                operation_ids.push(result.operation_id.clone());
-                parser::path_output(&result.events)
-            })
-            .unwrap_or_default();
-        modified_paths.extend(opened_modified);
-        modified_paths.sort();
-        modified_paths.dedup();
         let permission = self
             .checked_named(
                 &target_context,

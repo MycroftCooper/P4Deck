@@ -972,18 +972,19 @@ impl WorkflowService {
         )
     }
 
-    /// Write-after recheck for SHELF: the command-level lifecycle is only
-    /// accepted as confirmed when the shelf state can be re-inspected and the
-    /// content digest moved away from the reviewed one. No per-file success is
-    /// inferred here; this only separates known from unknown.
+    /// Write-after recheck for SHELF: the command-level lifecycle is confirmed
+    /// when the shelf state can be re-inspected and matches the requested mode
+    /// (for Delete: none of the requested paths remain shelved; for CreateOrUpdate:
+    /// all requested paths are present in the shelf). Note that re-shelving
+    /// identical content with `-f` is a valid no-op whose digest does not change.
     async fn revalidate_shelf_after_write(
         &self,
         context: &P4Context,
         request: &ShelfPreflightRequest,
-        reviewed_digest: &str,
+        _reviewed_digest: &str,
         app: Option<&AppHandle>,
     ) -> bool {
-        match self
+        let Ok(inspection) = self
             .repository
             .inspect_shelf(
                 context,
@@ -994,9 +995,25 @@ impl WorkflowService {
                 app,
             )
             .await
-        {
-            Ok(inspection) => evaluate_shelf(request, inspection).digest != reviewed_digest,
-            Err(_) => false,
+        else {
+            return false;
+        };
+        let shelved: BTreeSet<&str> = inspection
+            .change
+            .as_ref()
+            .into_iter()
+            .flat_map(|c| c.shelved_files.iter().map(|f| f.depot_path.as_str()))
+            .chain(inspection.shelf_facts.iter().map(|f| f.depot_path.as_str()))
+            .collect();
+        match request.mode {
+            ShelfMode::Delete => request
+                .depot_paths
+                .iter()
+                .all(|path| !shelved.contains(path.as_str())),
+            ShelfMode::CreateOrUpdate => request
+                .depot_paths
+                .iter()
+                .all(|path| shelved.contains(path.as_str())),
         }
     }
 
@@ -1204,9 +1221,10 @@ impl WorkflowService {
         )
     }
 
-    /// Write-after recheck for UNSHELVE: same rules as SHELF. Only a readable
-    /// post-write state whose digest changed can confirm the command-level
-    /// lifecycle; no requested path is ever marked as per-file success.
+    /// Write-after recheck for UNSHELVE: confirmed when the post-write state can
+    /// be re-inspected and either the digest moved away from the reviewed one or
+    /// every requested path is already open in the target workspace (which covers
+    /// unshelving a file that was already open in the target CL with no new diff).
     async fn revalidate_unshelve_after_write(
         &self,
         context: &P4Context,
@@ -1214,7 +1232,7 @@ impl WorkflowService {
         reviewed_digest: &str,
         app: Option<&AppHandle>,
     ) -> bool {
-        match self
+        let Ok(inspection) = self
             .repository
             .inspect_unshelve(
                 context,
@@ -1223,10 +1241,27 @@ impl WorkflowService {
                 app,
             )
             .await
-        {
-            Ok(inspection) => evaluate_unshelve(request, inspection).digest != reviewed_digest,
-            Err(_) => false,
-        }
+        else {
+            return false;
+        };
+        let opened: BTreeSet<&str> = inspection
+            .target_change
+            .as_ref()
+            .into_iter()
+            .flat_map(|c| c.files.iter().map(|f| f.depot_path.as_str()))
+            .chain(
+                inspection
+                    .target_facts
+                    .iter()
+                    .filter(|f| !f.action.is_empty())
+                    .map(|f| f.depot_path.as_str()),
+            )
+            .collect();
+        let all_open = request
+            .depot_paths
+            .iter()
+            .all(|path| opened.contains(path.as_str()));
+        all_open || evaluate_unshelve(request, inspection).digest != reviewed_digest
     }
 
     pub async fn preflight_resolve(
@@ -1461,14 +1496,33 @@ impl WorkflowService {
             {
                 return Err("A merge input exceeds the 4 MiB text safety limit".into());
             }
-            Ok::<_, String>((
-                manual_merge::decode(&base_bytes)?,
-                manual_merge::decode(&theirs_bytes)?,
-            ))
+            let base_doc = manual_merge::decode(&base_bytes)?;
+            let theirs_doc = manual_merge::decode(&theirs_bytes)?;
+            let p4_exe = crate::p4::connection::resolve_executable(context.executable.as_deref());
+            let temp_root_for_merge = temp_root.clone();
+            let base_text = base_doc.text.clone();
+            let yours_text = yours.text.clone();
+            let theirs_text = theirs_doc.text.clone();
+            let line_ending = yours.line_ending.clone();
+            let ws_mode = request.whitespace_mode.clone();
+            let computed = tokio::task::spawn_blocking(move || {
+                manual_merge::compute_merge_with_p4(
+                    p4_exe.as_deref(),
+                    &temp_root_for_merge,
+                    &base_text,
+                    &yours_text,
+                    &theirs_text,
+                    &line_ending,
+                    ws_mode.as_deref(),
+                )
+            })
+            .await
+            .map_err(|error| format!("Manual merge computation failed: {error}"))?;
+            Ok::<_, String>((base_doc, theirs_doc, computed))
         }
         .await;
         let _ = std::fs::remove_dir_all(&temp_root);
-        let (base_doc, theirs_doc) = load_result?;
+        let (base_doc, theirs_doc, computed) = load_result?;
         let final_record = self
             .repository
             .inspect_resolve(
@@ -1499,12 +1553,6 @@ impl WorkflowService {
         operation_ids.extend(final_record.operation_ids);
         self.ensure_manual_context(&context, generation, active_profile_id.as_deref())?;
         operation.ensure_active()?;
-        let (result, unresolved_blocks) = manual_merge::merge_text(
-            &base_doc.text,
-            &yours.text,
-            &theirs_doc.text,
-            &yours.line_ending,
-        );
         let session_id = Uuid::new_v4().to_string();
         let target = target("resolve", &context, generation, None, None, paths.clone());
         let session = ManualMergeSession {
@@ -1526,11 +1574,14 @@ impl WorkflowService {
             base: base_doc.text,
             theirs: theirs_doc.text,
             yours: yours.text,
-            result,
+            result: computed.result,
             encoding: yours.encoding,
             line_ending: yours.line_ending,
             had_bom: yours.had_bom,
-            unresolved_blocks,
+            unresolved_blocks: computed.unresolved_blocks,
+            chunks: computed.chunks,
+            merge_engine: Some(computed.engine),
+            whitespace_mode: Some(computed.whitespace_mode),
             expires_at: now_ms().saturating_add(20 * 60 * 1000),
             operation_ids,
         };
@@ -2826,11 +2877,15 @@ fn evaluate_unshelve(
     for path in &paths {
         let target_path = mapping_map.get(path).cloned();
         let fact = target_facts.get(path).copied();
-        let locally_modified = modified.contains(path)
-            || target_path
-                .as_ref()
-                .is_some_and(|local| modified.contains(local));
         let opened_change_id = fact.and_then(|value| value.change_id);
+        // An opened file that differs from its base revision is handled safely by
+        // Perforce via an integration/resolve record upon unshelve; only unopened
+        // writable modifications on disk risk clobbering without a resolve.
+        let locally_modified = opened_change_id.is_none()
+            && (modified.contains(path)
+                || target_path
+                    .as_ref()
+                    .is_some_and(|local| modified.contains(local)));
         let locked = fact.is_some_and(|value| value.other_lock > 0);
         let resolve_likely =
             opened_change_id.is_some() || preview_mentions_resolve(&inspection.preview, path);
@@ -3874,6 +3929,97 @@ mod tests {
             .iter()
             .any(|item| item.code == WorkflowIssueCode::ChangeNotFound));
     }
+
+    #[test]
+    fn unshelve_allows_opened_modified_files_for_resolve_and_blocks_unopened_dirty_files() {
+        let mut source = change();
+        source.shelved_files = source.files.clone();
+        let target_change = change();
+        let request = UnshelvePreflightRequest {
+            source_change_id: 7,
+            depot_paths: vec!["//depot/a".into()],
+            target_workspace: "workspace".into(),
+            target_change_id: 7,
+        };
+        let make_fact = |change_id: Option<i64>| crate::p4::workflows::parser::WorkflowFileFact {
+            depot_path: "//depot/a".into(),
+            client_path: Some("C:/workspace/a".into()),
+            action: if change_id.is_some() {
+                "edit".into()
+            } else {
+                String::new()
+            },
+            change_id,
+            have_revision: Some(1),
+            head_revision: Some(1),
+            file_type: "text".into(),
+            digest: "d1".into(),
+            shelved_digest: String::new(),
+            size: Some(10),
+            shelved_size: None,
+            shelved_type: None,
+            unresolved: 0,
+            resolved: 0,
+            other_open: 0,
+            other_lock: 0,
+            our_lock: 0,
+        };
+
+        // Case 1: File is opened in a pending changelist AND modified on disk ->
+        // must NOT be blocked by LocalModification, and must emit ResolveLikely warning.
+        let opened_eval = evaluate_unshelve(
+            &request,
+            UnshelveInspection {
+                source: Some(source.clone()),
+                target_change: Some(target_change.clone()),
+                target_context: P4Context::default(),
+                source_facts: Vec::new(),
+                target_facts: vec![make_fact(Some(7))],
+                mappings: vec![("//depot/a".into(), "C:/workspace/a".into())],
+                modified_paths: vec!["//depot/a".into()],
+                permission: PermissionAssessment::Allowed,
+                preview: vec!["//depot/a#1 - unshelved, must resolve".into()],
+                preview_succeeded: true,
+                operation_ids: Vec::new(),
+            },
+        );
+        assert!(
+            opened_eval.blockers.is_empty(),
+            "opened modified file should not be blocked: {:?}",
+            opened_eval.blockers
+        );
+        assert!(!opened_eval.mappings[0].locally_modified);
+        assert_eq!(opened_eval.mappings[0].resolve_risk, ResolveRisk::Likely);
+        assert!(opened_eval
+            .warnings
+            .iter()
+            .any(|w| w.code == WorkflowIssueCode::ResolveLikely));
+
+        // Case 2: File is NOT opened in Perforce (`change_id: None`) AND modified on disk ->
+        // must be blocked by LocalModification to prevent clobbering untracked edits.
+        let unopened_eval = evaluate_unshelve(
+            &request,
+            UnshelveInspection {
+                source: Some(source),
+                target_change: Some(target_change),
+                target_context: P4Context::default(),
+                source_facts: Vec::new(),
+                target_facts: vec![make_fact(None)],
+                mappings: vec![("//depot/a".into(), "C:/workspace/a".into())],
+                modified_paths: vec!["//depot/a".into()],
+                permission: PermissionAssessment::Allowed,
+                preview: vec!["//depot/a#1 - unshelved".into()],
+                preview_succeeded: true,
+                operation_ids: Vec::new(),
+            },
+        );
+        assert!(unopened_eval
+            .blockers
+            .iter()
+            .any(|b| b.code == WorkflowIssueCode::LocalModification));
+        assert!(unopened_eval.mappings[0].locally_modified);
+    }
+
     fn shelf_test_service() -> (WorkflowService, std::path::PathBuf) {
         let directory = std::env::temp_dir().join(format!(
             "p4deck-shelf-cursor-{}-{}",

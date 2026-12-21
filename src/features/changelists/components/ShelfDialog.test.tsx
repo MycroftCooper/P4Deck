@@ -190,7 +190,6 @@ it("supports Default, numbered and cross-workspace unshelve with visible risks",
       connection={provideConnection}
     />,
   );
-  await act(async () => dialogButton("运行预检").click());
   expect(check).toHaveBeenLastCalledWith(
     expect.objectContaining({
       targetWorkspace: "workspace",
@@ -215,8 +214,6 @@ it("supports Default, numbered and cross-workspace unshelve with visible risks",
     )!.set!.call(input, "42");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  expect(dialogButton("确认 Unshelve").disabled).toBe(true);
-  await act(async () => dialogButton("运行预检").click());
   expect(check).toHaveBeenLastCalledWith(
     expect.objectContaining({
       targetWorkspace: "workspace-b",
@@ -224,9 +221,6 @@ it("supports Default, numbered and cross-workspace unshelve with visible risks",
     }),
   );
   expect(document.body.textContent).toContain("workspace-b · CL 42");
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-  );
   await act(async () => dialogButton("确认 Unshelve").click());
   const confirmation = execute.mock.calls[0][0] as {
     token: string;

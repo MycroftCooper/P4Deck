@@ -70,6 +70,51 @@ const RULES: Rule[] = [
     zh: "common.the.path.is.outside.the.workspace",
     en: "common.the.path.is.outside.the.workspace",
   },
+  {
+    match:
+      "The command may have completed, but the shelf/unshelve state could not be revalidated. Individual outcomes are unconfirmed; refresh and inspect before any manual retry.",
+    zh: "pending.outcome.uncertain.the.command.may.have",
+    en: "pending.outcome.uncertain.the.command.may.have",
+  },
+  {
+    match:
+      "Shelf command completed; refresh the shelf before relying on membership.",
+    zh: "pending.shelf.command.completed",
+    en: "pending.shelf.command.completed",
+  },
+  {
+    match:
+      "Unshelve command completed; refresh the target changelist/workspace and check Resolve before relying on per-file state.",
+    zh: "pending.unshelve.command.completed",
+    en: "pending.unshelve.command.completed",
+  },
+  {
+    match:
+      "Existing shelf revisions require explicit replacement confirmation.",
+    zh: "pending.existing.shelf.revisions.require.explicit",
+    en: "pending.existing.shelf.revisions.require.explicit",
+  },
+  {
+    match: "The source shelf does not contain every selected file.",
+    zh: "pending.the.source.shelf.does.not.contain",
+    en: "pending.the.source.shelf.does.not.contain",
+  },
+  {
+    match:
+      "One or more selected files are outside the requested changelist scope.",
+    zh: "pending.selected.files.outside.changelist.scope",
+    en: "pending.selected.files.outside.changelist.scope",
+  },
+  {
+    match: "One or more files are locked by another workspace.",
+    zh: "pending.files.locked.by.another.workspace",
+    en: "pending.files.locked.by.another.workspace",
+  },
+  {
+    match: "Files are locked in another workspace.",
+    zh: "pending.files.locked.by.another.workspace",
+    en: "pending.files.locked.by.another.workspace",
+  },
 ];
 
 /** Strips the `Error: ` prefix that IPC rejections serialized as text carry. */

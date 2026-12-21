@@ -166,7 +166,6 @@ it("runs preflight before a one-time confirmation and applies verified runtime",
   const onRefresh = vi.fn();
   await render("profile-a:7", onRuntime, onRefresh);
   expect(document.body.textContent).toContain("never forces the switch");
-  await act(async () => dialogButton("Run preflight").click());
   expect(preflight).toHaveBeenCalledWith(
     expect.objectContaining({ targetStream: "//depot/开发", mode: "viewOnly" }),
   );
@@ -190,7 +189,7 @@ it("runs preflight before a one-time confirmation and applies verified runtime",
   );
 });
 
-it("shows blockers and requires warning acknowledgement for sync", async () => {
+it("shows blockers when sync is blocked", async () => {
   const blocked = plan({
     ready: false,
     token: undefined,
@@ -215,7 +214,6 @@ it("shows blockers and requires warning acknowledgement for sync", async () => {
     'input[name="stream-switch-mode"]',
   );
   await act(async () => radios[1].click());
-  await act(async () => dialogButton("Run preflight").click());
   expect(document.body.textContent).toContain("Local changes block sync");
   expect(document.body.textContent).toContain("C:/work/未跟踪.txt");
   expect(dialogButton("Confirm switch and sync").disabled).toBe(true);
@@ -223,20 +221,22 @@ it("shows blockers and requires warning acknowledgement for sync", async () => {
 
 it("cancels a multi-command preflight when the connection owner changes", async () => {
   let finish!: (value: StreamSwitchPreflight) => void;
-  vi.spyOn(backend, "preflightStreamSwitch").mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
+  vi.spyOn(backend, "preflightStreamSwitch").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
   );
   const cancel = vi.spyOn(backend, "cancelOperation").mockResolvedValue();
+  let firstFinish!: (value: StreamSwitchPreflight) => void;
   await render("profile-a:7");
-  await act(async () => dialogButton("Run preflight").click());
+  firstFinish = finish;
   const operationId = vi.mocked(backend.preflightStreamSwitch).mock.calls[0][0]
     .operationId!;
   await render("profile-b:8");
   expect(cancel).toHaveBeenCalledWith(operationId);
-  await act(async () => finish(plan()));
-  expect(document.body.textContent).not.toContain("Confirm view-only switch");
+  await act(async () => firstFinish(plan()));
+  expect(dialogButton("Confirm view-only switch").disabled).toBe(true);
 });
 
 it("offers a conservative recovery preflight after an incomplete sync", async () => {
@@ -264,11 +264,6 @@ it("offers a conservative recovery preflight after an incomplete sync", async ()
     'input[name="stream-switch-mode"]',
   );
   await act(async () => radios[1].click());
-  await act(async () => dialogButton("Run preflight").click());
-  const acknowledgement = document.querySelector<HTMLInputElement>(
-    '.workflow-checkbox input[type="checkbox"]',
-  )!;
-  await act(async () => acknowledgement.click());
   await act(async () => dialogButton("Confirm switch and sync").click());
   expect(document.body.textContent).toContain("no rollback");
   expect(dialogButton("Preflight recovery sync")).toBeTruthy();
@@ -281,7 +276,6 @@ it("shows switching progress only and then the verified readback identity", asyn
     .spyOn(backend, "confirmStreamSwitch")
     .mockImplementation(() => new Promise((resolve) => (finish = resolve)));
   await render();
-  await act(async () => dialogButton("Run preflight").click());
   await act(async () => dialogButton("Confirm view-only switch").click());
   const operationId = (confirm.mock.calls[0][0] as { operationId: string })
     .operationId;
@@ -335,7 +329,6 @@ it("keeps an unknown switch uncertain, looks up the SAME id once and refreshes o
       connection={async () => connectionSnapshot}
     />,
   );
-  await act(async () => dialogButton("Run preflight").click());
   await act(async () => dialogButton("Confirm view-only switch").click());
   const operationId = (confirm.mock.calls[0][0] as { operationId: string })
     .operationId;
@@ -374,7 +367,6 @@ it("refuses to dispatch when the dispatching connection no longer matches the ta
       })}
     />,
   );
-  await act(async () => dialogButton("Run preflight").click());
   await act(async () => dialogButton("Confirm view-only switch").click());
   expect(confirm).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain(

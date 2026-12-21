@@ -103,7 +103,7 @@ import {
 import { useMenuEnvironment } from "../../../app/context-menu/environment";
 import type { WorkflowRefreshDetail } from "../workflowRefresh";
 import { swarmMenuAction } from "../../swarm/SwarmAction";
-import { pendingFilePath } from "../pendingFilePath";
+import { pendingFilePath, pendingLocalPath } from "../pendingFilePath";
 import { resolveAddress } from "../../files/resolveAddress";
 import type { PendingFile } from "../../../shared/contracts";
 import { filterPendingChanges } from "../pendingQueries";
@@ -278,11 +278,14 @@ export function PendingPage({
       id: file.depotPath,
       name: file.depotPath.split("/").at(-1)!,
       kind: "file" as const,
-      absolutePath: "",
+      absolutePath: pendingLocalPath(file, menuEnvironment.runtime.context),
       relativePath: pendingFilePath(file, menuEnvironment.runtime.context),
       depotPath: file.depotPath,
       changelistId: change.id,
-      state: file.state ?? "controlled",
+      state:
+        file.resolve === "unresolved"
+          ? "conflicted"
+          : (file.state ?? "controlled"),
     })),
   );
   const visibleOpenedRows = useRef(
@@ -1536,7 +1539,10 @@ export function PendingPage({
                 name: file.depotPath.split("/").pop()!,
                 kind: "file",
                 depotPath: file.depotPath,
-                absolutePath: "",
+                absolutePath: pendingLocalPath(
+                  file,
+                  menuEnvironment.runtime.context,
+                ),
                 relativePath: pendingFilePath(
                   file,
                   menuEnvironment.runtime.context,

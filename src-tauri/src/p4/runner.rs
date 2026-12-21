@@ -1233,6 +1233,7 @@ fn is_read_only_request(request: &P4CommandRequest) -> bool {
                 .args
                 .first()
                 .is_some_and(|argument| argument == "-o"))
+        || (request.command == "resolve" && request.input.as_deref() == Some("s\n"))
         || (matches!(request.command.as_str(), "unshelve" | "resolve" | "undo")
             && request.args.iter().any(|argument| argument == "-n"))
         || (request.command == "reconcile" && request.args.iter().any(|argument| argument == "-n"))

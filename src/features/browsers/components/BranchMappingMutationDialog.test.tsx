@@ -146,12 +146,12 @@ it("creates only through preflight and one-use confirmation while preserving ord
     />,
   );
   expect(document.body.textContent).toContain("Browser Mock");
-  expect(dialogButton("Run preflight").disabled).toBe(true);
+  expect(dialogButton("Confirm save").disabled).toBe(true);
   await input("Branch Mapping name", "created-map");
   await input("View line 1 source", "//atlas/main/...");
   await input("View line 1 target", "//atlas/created/...");
-  expect(dialogButton("Run preflight").disabled).toBe(false);
-  await act(async () => dialogButton("Run preflight").click());
+  expect(dialogButton("Confirm save").disabled).toBe(false);
+  await act(async () => dialogButton("Confirm save").click());
   expect(backend.preflightBranchMappingMutation).toHaveBeenCalledWith(
     expect.objectContaining({
       mode: "create",
@@ -169,7 +169,6 @@ it("creates only through preflight and one-use confirmation while preserving ord
       }),
     }),
   );
-  await act(async () => dialogButton("Confirm save").click());
   expect(backend.confirmBranchMappingMutation).toHaveBeenCalledWith(
     expect.objectContaining({
       token: "one-use-token",
@@ -202,11 +201,11 @@ it("blocks unknown/unroundtrippable edits before preflight", async () => {
     />,
   );
   expect(document.body.textContent).toContain("Editing is blocked");
-  expect(dialogButton("Run preflight").disabled).toBe(true);
+  expect(dialogButton("Confirm save").disabled).toBe(true);
   expect(backend.preflightBranchMappingMutation).not.toHaveBeenCalled();
 });
 
-it("requires explicit destructive acknowledgement and never labels rejection as success", async () => {
+it("confirms delete in one click and never labels rejection as success", async () => {
   const onResult = vi.fn();
   backend.confirmBranchMappingMutation.mockResolvedValueOnce({
     outcome: "rejected",
@@ -227,12 +226,6 @@ it("requires explicit destructive acknowledgement and never labels rejection as 
       onResult={onResult}
     />,
   );
-  await act(async () => dialogButton("Run preflight").click());
-  expect(dialogButton("Confirm permanent delete").disabled).toBe(true);
-  const acknowledgement = document.querySelector<HTMLInputElement>(
-    'dialog input[type="checkbox"]',
-  )!;
-  await act(async () => acknowledgement.click());
   await act(async () => dialogButton("Confirm permanent delete").click());
   expect(backend.confirmBranchMappingMutation).toHaveBeenCalledWith(
     expect.objectContaining({ acknowledgeDangerousDelete: true }),
@@ -261,7 +254,7 @@ it("cancels and ignores a late preflight after connection generation changes", a
   await harness.render(
     <BranchMappingMutationDialog {...props} connectionKey="profile-a:7" />,
   );
-  await act(async () => dialogButton("Run preflight").click());
+  await act(async () => dialogButton("Confirm save").click());
   await harness.render(
     <BranchMappingMutationDialog {...props} connectionKey="profile-a:8" />,
   );
@@ -281,8 +274,8 @@ it("cancels and ignores a late preflight after connection generation changes", a
     }),
   );
   expect(backend.cancelOperation).toHaveBeenCalled();
-  expect(document.body.textContent).not.toContain("late-token");
-  expect(dialogButton("Run preflight")).toBeTruthy();
+  expect(backend.confirmBranchMappingMutation).not.toHaveBeenCalled();
+  expect(dialogButton("Confirm save")).toBeTruthy();
 });
 
 it("shows intent/progress only while confirming, then treats the server readback as authority", async () => {
@@ -305,7 +298,6 @@ it("shows intent/progress only while confirming, then treats the server readback
   await input("Branch Mapping name", "created-map");
   await input("View line 1 source", "//atlas/main/...");
   await input("View line 1 target", "//atlas/created/...");
-  await act(async () => dialogButton("Run preflight").click());
   await act(async () => dialogButton("Confirm save").click());
   const confirmation = backend.confirmBranchMappingMutation.mock.calls[0][0];
   expect(confirmation.operationId).toMatch(uuidPattern);
@@ -353,7 +345,6 @@ it("keeps an unknown mutation uncertain, looks up the SAME operation id once and
   await input("Branch Mapping name", "created-map");
   await input("View line 1 source", "//atlas/main/...");
   await input("View line 1 target", "//atlas/created/...");
-  await act(async () => dialogButton("Run preflight").click());
   await act(async () => dialogButton("Confirm save").click());
   const operationId =
     backend.confirmBranchMappingMutation.mock.calls[0][0].operationId;
@@ -388,7 +379,6 @@ it("turns a transport failure into uncertainty and looks up the same operation i
   await input("Branch Mapping name", "created-map");
   await input("View line 1 source", "//atlas/main/...");
   await input("View line 1 target", "//atlas/created/...");
-  await act(async () => dialogButton("Run preflight").click());
   await act(async () => dialogButton("Confirm save").click());
   const operationId =
     backend.confirmBranchMappingMutation.mock.calls[0][0].operationId;
@@ -426,7 +416,6 @@ it("refuses to dispatch when the dispatching connection no longer matches the re
   await input("Branch Mapping name", "created-map");
   await input("View line 1 source", "//atlas/main/...");
   await input("View line 1 target", "//atlas/created/...");
-  await act(async () => dialogButton("Run preflight").click());
   await act(async () => dialogButton("Confirm save").click());
   expect(backend.confirmBranchMappingMutation).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain(

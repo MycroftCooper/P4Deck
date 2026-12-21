@@ -2389,6 +2389,17 @@ export const en: Catalog & Record<MsgKey, string> = {
   "dialogs.get.latest": "Get latest",
   "dialogs.mark.for.delete": "Mark for delete",
   "dialogs.preflight.status": "Preflight status",
+  "browse.select.all.diff.side": "Select all diff text on the {p1}",
+  "pending.collapse.files.cl": "Collapse files · CL {p1}",
+  "pending.expand.files.cl": "Expand files · CL {p1}",
+  "pending.submitted.query.stats": "{p1} pages · {p2} scanned · {p3} matched",
+  "pending.simulated.prefix": "Simulated · ",
+  "files.evidence.error": "Evidence error",
+  "files.evidence.partial": "Evidence partial",
+  "tools.operations.need.manual.recovery":
+    "{p1} operation(s) need manual recovery",
+  "dialogs.reconcile": "Reconcile",
+  "dialogs.remove.from.workspace": "Remove from workspace",
   "dialogs.revert": "Revert",
   "dialogs.revert.the.following.files": "Revert the following files?",
   "dialogs.targets": "targets",
@@ -2408,8 +2419,46 @@ export const en: Catalog & Record<MsgKey, string> = {
     "Workspace path · paste a local or depot path",
   "files.accept.auto.merge": "Accept auto-merge",
   "files.accept.block.both": "Accept block Both",
+  "files.accept.block.theirs.then.yours": "Theirs then Yours",
+  "files.accept.block.yours.then.theirs": "Yours then Theirs",
   "files.accept.block.theirs": "Accept block Theirs",
   "files.accept.block.yours": "Accept block Yours",
+  "files.accept.all.theirs": "Accept all Theirs",
+  "files.accept.all.yours": "Accept all Yours",
+  "files.open.in.app.merge": "Open in-app merge",
+  "files.back.to.resolve.summary": "Back to resolve summary",
+  "files.merge.whitespace.default": "Whitespace: Exact",
+  "files.merge.whitespace.ignore.changes": "Whitespace: Ignore changes (-db)",
+  "files.merge.whitespace.ignore.all": "Whitespace: Ignore all (-dw)",
+  "files.merge.whitespace.ignore.eol": "Whitespace: Ignore line endings (-dl)",
+  "files.merge.show.base": "Show Base",
+  "files.merge.conflict.tag": "Conflict #{p1}",
+  "files.merge.resolved.tag": "Selected: {p1}",
+  "files.merge.auto.theirs": "Auto-merged Theirs",
+  "files.merge.auto.yours": "Auto-merged Yours",
+  "files.merge.auto.both": "Identical change (Both)",
+  "files.merge.use.theirs": "Use Theirs (Left)",
+  "files.merge.use.yours": "Use Yours (Right)",
+  "files.merge.use.theirs.yours": "⇄ Left + Right",
+  "files.merge.use.yours.theirs": "⇄ Right + Left",
+  "files.merge.reset.conflict": "Reset conflict",
+  "files.merge.manual.edited":
+    "✎ Result manually edited (chunk buttons update remaining markers)",
+  "files.merge.prev.change": "Previous change",
+  "files.merge.next.change": "Next change",
+  "files.merge.changes.count": "Changes {p1}/{p2}",
+  "files.merge.expand.lines": "Expand {p1} unchanged lines",
+  "files.merge.collapse.lines": "Collapse unchanged lines",
+  "files.merge.error.no.longer.unresolved":
+    "This file no longer has an unresolved text conflict (it may already be resolved; you can close this merge window/tab).",
+  "files.merge.error.not.supported.conflict":
+    "This resolve record is not a supported unresolved text-content conflict (status={p1}, type={p2}); use the standard resolve choices.",
+  "files.merge.error.binary.or.move":
+    "Binary, symlink, delete, and move resolves must use the standard resolve choices.",
+  "files.merge.error.missing.base":
+    "Perforce did not provide an authoritative base revision.",
+  "files.merge.error.missing.theirs":
+    "Perforce did not provide an authoritative incoming revision.",
   "files.added": "Added",
   "files.after.auto.merge": "After auto-merge",
   "files.already.satisfied": "already satisfied",
@@ -2690,6 +2739,7 @@ export const en: Catalog & Record<MsgKey, string> = {
   "pending.create.2": "Create",
   "pending.create.move.continue": "Create and move, continue to submit",
   "pending.created.cl": "Created CL",
+  "pending.will.create.cl": "Will create CL: {p1}",
   "pending.creating": "Creating…",
   "pending.current.list.snapshot": "Current list snapshot",
   "pending.current.results.were.preserved.restart":
@@ -3519,4 +3569,16 @@ export const en: Catalog & Record<MsgKey, string> = {
   "workspaces.workspace.readback": "Workspace readback: ",
   "workspaces.workspaces.owned.by.the.current":
     "Workspaces owned by the current user, across hosts.",
+  "pending.shelf.command.completed":
+    "Shelf command completed; refresh the shelf before relying on membership.",
+  "pending.unshelve.command.completed":
+    "Unshelve command completed; refresh the target changelist/workspace and check Resolve before relying on per-file state.",
+  "pending.existing.shelf.revisions.require.explicit":
+    "Existing shelf revisions require explicit replacement confirmation.",
+  "pending.the.source.shelf.does.not.contain":
+    "The source shelf does not contain every selected file.",
+  "pending.selected.files.outside.changelist.scope":
+    "One or more selected files are outside the requested changelist scope.",
+  "pending.files.locked.by.another.workspace":
+    "Files are locked in another workspace.",
 };

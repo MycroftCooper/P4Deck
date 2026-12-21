@@ -31,6 +31,7 @@ export const pageIcons: Record<PageId, LucideIcon> = {
   terminal: Terminal,
   p4log: ScrollText,
   diff: Columns2,
+  merge: GitCompareArrows,
   shelf: FolderArchive,
   revgraph: GitBranch,
   settings: Settings,

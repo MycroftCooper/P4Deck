@@ -55,7 +55,7 @@ function button(text: string) {
     (button) => button.textContent === text,
   )!;
 }
-it("requires scope acknowledgement for delete and cancels explicitly", async () => {
+it("allows one-click confirmation for delete and cancels explicitly", async () => {
   await act(async () =>
     root.render(
       <OperationConfirmDialog
@@ -65,15 +65,10 @@ it("requires scope acknowledgement for delete and cancels explicitly", async () 
       />,
     ),
   );
-  expect(button("确认执行").disabled).toBe(true);
+  expect(button("确认执行").disabled).toBe(false);
   expect(document.body.textContent).toContain("标记为删除");
-  expect(document.body.textContent).toContain("不能撤销已完成部分");
   await act(async () => button("取消").click());
   expect(close).toHaveBeenCalledExactlyOnceWith(null);
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-  );
-  expect(button("确认执行").disabled).toBe(false);
 });
 it("wraps Tab and Shift+Tab within visible enabled modal controls", async () => {
   const geometry = vi
@@ -144,13 +139,13 @@ it("retains a frozen recursive scope when outside selection changes", async () =
   expect(document.body.textContent).toContain("1 个目标 · 1 个目录");
   expect(document.body.textContent).toContain("子项已合并");
 });
-it("keeps rename in preview until a changed input is preflighted and protects drafts", async () => {
+it("keeps rename confirmation disabled until input changes and protects drafts", async () => {
   await act(async () =>
     root.render(
       <RenameDialog node={node} source={null} zh onDismiss={close} />,
     ),
   );
-  expect(button("开始预检").disabled).toBe(true);
+  expect(button("确认重命名 / 移动").disabled).toBe(true);
   await act(async () => {
     const input = document.querySelectorAll("input")[1];
     Object.getOwnPropertyDescriptor(
@@ -159,8 +154,7 @@ it("keeps rename in preview until a changed input is preflighted and protects dr
     )!.set!.call(input, "/workspace/new");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  expect(button("开始预检").disabled).toBe(false);
-  expect(document.body.textContent).toContain("阶段 · preview");
+  expect(button("确认重命名 / 移动").disabled).toBe(false);
   await act(async () => button("取消").click());
   expect(close).not.toHaveBeenCalled();
   await act(async () => button("放弃并关闭").click());

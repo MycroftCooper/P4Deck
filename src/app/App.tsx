@@ -279,7 +279,10 @@ function ConnectedApp({
   const afterOperation = useCallback(async (warnings: string[]) => {
     await toolsRef.current?.afterOperation(warnings);
   }, []);
-  const autoRefreshPaused = !ui.autoRefresh || ui.autoRefreshMinutes === 0;
+  const autoRefreshPaused =
+    !ui.autoRefresh ||
+    ui.autoRefreshMinutes === 0 ||
+    runtime.connection.state !== "connected";
   const autoRefresh = useAutoRefresh(
     runtime,
     connectionKey,
@@ -430,9 +433,16 @@ function ConnectedApp({
           preferences.setUi(toggleAutoRefresh);
           break;
         case "panel.dockBack":
-          if (isTauri())
+          if (isTauri()) {
+            if (detachedPage) {
+              void import("@tauri-apps/api/event")
+                .then(({ emitTo }) =>
+                  emitTo("main", "panel-dock-back", detachedPage),
+                )
+                .catch(() => undefined);
+            }
             void requestGuardedClose("window").catch(console.error);
-          else window.close();
+          } else window.close();
           break;
       }
     },
@@ -476,10 +486,7 @@ function ConnectedApp({
         ? command.target.count
         : 0;
   return (
-    <ContextMenuProvider
-      scope={connectionKey + ":" + route + ":" + commandBusy}
-      zh={zh}
-    >
+    <ContextMenuProvider scope={connectionKey + ":" + route} zh={zh}>
       <MenuEnvironment.Provider
         value={{
           runtime,
@@ -490,6 +497,12 @@ function ConnectedApp({
             void recordFrontendOperationLog(event);
           },
           openPage,
+          openTerminalAt: (path) => {
+            if (path) storage.setItem("p4deck.terminal.cwd", path);
+            else storage.removeItem("p4deck.terminal.cwd");
+            window.dispatchEvent(new Event("p4deck:terminal-cwd"));
+            dockRef.current?.open("terminal");
+          },
           searchDirectory,
           searchInDirectory: (path) => {
             setSearchDirectory(path);
@@ -502,6 +515,10 @@ function ConnectedApp({
               targetForPage(page, node.depotPath, node.absolutePath),
               fresh,
             ),
+          openComparison,
+          popoutFilePage: (page, depotPath) => {
+            void dockRef.current?.popoutPage(page, depotPath);
+          },
           preferences,
         }}
       >

@@ -51,6 +51,7 @@ export function operationRecoveryGuidance(
   record: OperationRecord,
   zh: boolean,
 ): RecoveryGuidance | undefined {
+  if (record.category === "query") return undefined;
   const failure: OperationFailureKind | undefined =
     record.failure ??
     (record.state === "interrupted" ? "interrupted" : undefined);
@@ -295,9 +296,11 @@ export function OperationJournalView({
       {recoveryRecords.length > 0 && (
         <div className="journal-recovery-banner" role="alert">
           <strong>
-            {zh
-              ? `${recoveryRecords.length} 条操作需要人工恢复`
-              : `${recoveryRecords.length} operation(s) need manual recovery`}
+            {tFor(
+              zh ? "zh-CN" : "en-US",
+              "tools.operations.need.manual.recovery",
+              { p1: recoveryRecords.length },
+            )}
           </strong>
           <span>
             {tFor(zh ? "zh-CN" : "en-US", "tools.verify.logs.and.server.state")}

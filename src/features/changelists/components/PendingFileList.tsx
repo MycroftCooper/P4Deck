@@ -29,7 +29,7 @@ import {
   commandReason,
   shelfFileTarget,
 } from "../../../app/shell/commandPolicy";
-import { pendingFilePath } from "../pendingFilePath";
+import { pendingFilePath, pendingLocalPath } from "../pendingFilePath";
 
 const columnMinWidths = [28, 120, 140, 92, 84];
 
@@ -175,7 +175,7 @@ export function PendingFileList({
         id: file.depotPath,
         name: file.depotPath.split("/").pop()!,
         depotPath: file.depotPath,
-        absolutePath: "",
+        absolutePath: pendingLocalPath(file, context),
         relativePath: path,
         kind: "file",
         state:
@@ -186,7 +186,7 @@ export function PendingFileList({
         headRevision: file.headRevision,
         changelistId: changeId,
       })),
-    [filteredRows, changeId],
+    [filteredRows, changeId, context],
   );
   const wholeChangelistIdFor = (targets: WorkspaceNode[]) => {
     if (shelf || !files.length) return undefined;

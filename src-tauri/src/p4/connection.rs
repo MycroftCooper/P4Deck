@@ -413,6 +413,7 @@ fn classify(
     if contains_any(
         &lower,
         &[
+            "ssl connect to",
             "tcp connect",
             "connect to server failed",
             "connection refused",
