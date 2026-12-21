@@ -48,6 +48,30 @@ export function notesFor(
 
 export const CHANGELOG: readonly ChangelogRelease[] = [
   {
+    version: "0.1.17",
+    date: "2026-12-21",
+    notes: {
+      zh: [
+        "应用内三栏手工合并编辑器与独立合并窗口：在解决冲突（Resolve）对话框中新增应用内三栏（Base / Theirs / Yours）与底部合并结果预览的手工合并视图，支持弹出独立窗口、块级采纳（Theirs / Yours / 双侧顺序组合）、行内差异与语法高亮、长公共区块默认折叠、空白忽略模式切换，以及继续打开外部 P4Merge",
+        "文件与目录右键菜单新增快捷操作：接入「对账…」（`p4 reconcile -e -a -d`）、「从工作区移除…」（`p4 sync #none`）、目录递归「还原未修改文件」以及「在此目录打开命令行」",
+        "历史、修订图与预览新增快捷动作：修订图节点与已提交 CL 文件列表支持「查看此修订」「与上一修订比较」「与工作副本比较」「获取此修订…」，修订图空白区支持「修订图适应视图」，图片预览支持「图片另存为…」，Diff 侧支持在工作区/Depot 定位与打开精确版本",
+        "通用表格列排序：文件列表、Workspace 列表、Streams 列表、已提交 CL 与文件子表支持点击表头或右键表头进行升序、降序与清除排序",
+        "全面精简操作确认弹窗：删除/重命名工作区、重命名/移动文件、历史 Undo、提交整个 CL、切换 Stream、分支映射维护、取消搁置（Unshelve）、搁置（Shelve）与手工合并保存均改为自动预检或点击确认一步完成，移除多步预检按钮与冗余复选框，并修复删除工作区标题占位符显示问题",
+        "修复拉取最新（Get Latest）预检：已处于当前工作区打开（opened）状态的文件不再被误判为「未签出却可写的本地文件」阻断",
+        "内部：拆分手工合并纯数据模型与行级语法高亮缓存，修复 `p4 merge3` 大文件管道读取与跨窗口刷新广播，优化后端 `fstat` 状态快照解析内存分配与排序开销，并清理 6 处前端硬编码中文基线",
+      ],
+      en: [
+        "In-app three-way manual merge editor and detached merge window: the Resolve dialog now includes an in-app three-pane (Base / Theirs / Yours) plus merged-result editor with pop-out window support, per-chunk adoption (Theirs / Yours / both orders), intra-line diff and syntax highlighting, folded unchanged blocks, whitespace-mode switching, alongside launching external P4Merge",
+        "New file and folder context-menu actions: wired Reconcile (`p4 reconcile -e -a -d`), Remove from workspace (`p4 sync #none`), recursive Revert unchanged files, and Open terminal here",
+        "New shortcuts in History, Revision Graph, Diff, and Preview: revision graph nodes and submitted CL files now offer View this revision, Compare with previous revision, Compare with working copy, and Get this revision; the revision graph offers Fit to view; image preview offers Save image as; and Diff panes offer Locate in workspace/depot and Open exact revision",
+        "Shared table column sorting: Files, Workspaces, Streams, Submitted changelists, and revision file tables now support clicking or right-clicking column headers to sort ascending, descending, or clear sorting",
+        "Streamlined confirmation dialogs across the app: Delete/Rename Workspace, Rename/Move File, History Undo, Submit Entire CL, Stream Switch, Branch Mapping Mutation, Unshelve, Shelve, and Manual Merge Save now run preflight automatically or complete in one confirmation click without redundant preflight buttons or checkboxes, and fixed the uninterpolated title placeholder in Delete Workspace",
+        "Fixed Get Latest preflight so files already opened in the active workspace are no longer flagged as unopened writable local files",
+        "Internal: extracted the manual-merge pure model and line-level syntax highlight cache, fixed large-file pipe draining in `p4 merge3` and cross-window refresh broadcasting, reduced allocations and sorting overhead in backend `fstat` status snapshot parsing, and eliminated 6 hardcoded Chinese baseline entries",
+      ],
+    },
+  },
+  {
     version: "0.1.16",
     date: "2026-12-16",
     notes: {

@@ -336,20 +336,12 @@ it("opens unshelve into a new CL from a pending CL's shelved files", async () =>
     "Unshelve 到新 CL…",
   );
   await act(async () => dialogButton("Unshelve 到新 CL…").click());
-  // Details closed; the reused UnshelveDialog carries the exact source and an
-  // auto-generated description for a brand-new numbered CL.
+  // Details closed; the reused UnshelveDialog automatically creates a brand-new
+  // numbered CL and inspects the frozen source subset on open.
   const text = document.querySelector("dialog")?.textContent ?? "";
   expect(text).not.toContain("CL 详情");
   expect(text).toContain("来源搁置 CL 17");
-  expect(
-    [...document.querySelectorAll<HTMLInputElement>("dialog input")]
-      .map((input) => input.value)
-      .join(" | "),
-  ).toContain("Unshelved from CL17");
   expect(dialogButton("确认 Unshelve").disabled).toBe(true);
-  // The default create-then-preflight path: one creation, then the exact frozen
-  // source subset and the created CL id go to the existing preflight.
-  await act(async () => dialogButton("运行预检").click());
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({
       type: "create",

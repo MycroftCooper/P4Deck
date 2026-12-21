@@ -32,6 +32,7 @@ import type {
 
 import { useContextMenu } from "../../../app/context-menu/ContextMenu";
 import { TableHeader } from "../../../app/context-menu/TableHeader";
+import { useTableSort } from "../../../app/context-menu/useTableSort";
 import { action, copy } from "../../../app/context-menu/bindings";
 import { useRecordSelection } from "../../../app/context-menu/useRecordSelection";
 import {
@@ -344,7 +345,7 @@ export function ReadOnlyPage({
       requests.cancelAll();
     };
   }, [viewOwner, kind, queryPath, refresh, remoteReady]);
-  const filtered = useMemo(
+  const baseFiltered = useMemo(
     () =>
       rows.filter((row) =>
         Object.values(row)
@@ -354,6 +355,34 @@ export function ReadOnlyPage({
       ),
     [rows, search],
   );
+  const streamComparators = useMemo(
+    () => ({
+      stream: (
+        a: FileRevision | StreamSummary,
+        b: FileRevision | StreamSummary,
+      ) =>
+        ("stream" in a ? a.stream : "").localeCompare(
+          "stream" in b ? b.stream : "",
+        ),
+      parent: (
+        a: FileRevision | StreamSummary,
+        b: FileRevision | StreamSummary,
+      ) =>
+        ("stream" in a ? `${a.kind} ${a.parent}` : "").localeCompare(
+          "stream" in b ? `${b.kind} ${b.parent}` : "",
+        ),
+      description: (
+        a: FileRevision | StreamSummary,
+        b: FileRevision | StreamSummary,
+      ) => a.description.localeCompare(b.description),
+    }),
+    [],
+  );
+  const { sortedRows: sortedStreams, sort: streamSort } = useTableSort(
+    baseFiltered,
+    streamComparators,
+  );
+  const filtered = kind === "streams" ? sortedStreams : baseFiltered;
   const streamNavigationNotice =
     kind === "streams" && navigation && search === navigation.stream && !loading
       ? rows.some((row) => "stream" in row && row.stream === navigation.stream)
@@ -808,6 +837,7 @@ export function ReadOnlyPage({
                 <TableHeader
                   className="browser-columns workspace-head"
                   resize={streamColumns}
+                  sort={streamSort}
                   columns={[
                     { id: "stream", label: "Stream" },
                     { id: "parent", label: "Type / Parent" },

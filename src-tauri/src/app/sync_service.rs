@@ -855,6 +855,7 @@ impl SyncService {
         evaluation.operation_ids.push(operation_id.to_owned());
         let inspection_id = format!("sync-inspect-{}", Uuid::new_v4());
         let (inspection_args, inspection_input) = inspection_arguments(target);
+        let mut opened_paths = BTreeSet::new();
         if let Ok(inspection) = self
             .runner
             .run_with_progress(
@@ -875,6 +876,7 @@ impl SyncService {
             )
             .await
         {
+            opened_paths = opened_file_paths(&inspection);
             apply_fstat_risks(&inspection, &mut evaluation);
             evaluation.operation_ids.push(inspection_id);
         } else {
@@ -886,7 +888,7 @@ impl SyncService {
             ));
             evaluation.counts.warnings += 1;
         }
-        let writable = writable_change_paths(&evaluation.entries);
+        let writable = writable_change_paths(&evaluation.entries, &opened_paths);
         if !writable.is_empty()
             && !evaluation
                 .blockers
@@ -1876,6 +1878,30 @@ fn counts(entries: &[SyncPlanEntry], warnings: &[SyncIssue]) -> SyncPlanCounts {
     result
 }
 
+fn opened_file_paths(result: &OperationResult) -> BTreeSet<String> {
+    let mut opened = BTreeSet::new();
+    for event in &result.events {
+        if !matches!(event.kind, EventKind::Stdout) {
+            continue;
+        }
+        let Some(message) = event.message.as_deref() else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(message) else {
+            continue;
+        };
+        if string(&value, "action").is_none() {
+            continue;
+        }
+        for key in ["depotFile", "clientFile", "path"] {
+            if let Some(p) = string(&value, key) {
+                opened.insert(compare_path(&p));
+            }
+        }
+    }
+    opened
+}
+
 fn affected_paths(entries: &[SyncPlanEntry]) -> Vec<String> {
     entries
         .iter()
@@ -1890,7 +1916,10 @@ fn affected_paths(entries: &[SyncPlanEntry]) -> Vec<String> {
         .collect()
 }
 
-fn writable_change_paths(entries: &[SyncPlanEntry]) -> Vec<String> {
+fn writable_change_paths(
+    entries: &[SyncPlanEntry],
+    opened_paths: &BTreeSet<String>,
+) -> Vec<String> {
     entries
         .iter()
         .filter(|entry| {
@@ -1898,6 +1927,16 @@ fn writable_change_paths(entries: &[SyncPlanEntry]) -> Vec<String> {
                 entry.kind,
                 SyncChangeKind::Updated | SyncChangeKind::Deleted | SyncChangeKind::Conflict
             )
+        })
+        .filter(|entry| {
+            !entry
+                .depot_path
+                .as_deref()
+                .is_some_and(|p| opened_paths.contains(&compare_path(p)))
+                && !entry
+                    .client_path
+                    .as_deref()
+                    .is_some_and(|p| opened_paths.contains(&compare_path(p)))
         })
         .filter_map(|entry| entry.client_path.as_deref())
         .filter_map(|path| {
@@ -3324,5 +3363,38 @@ mod tests {
             "p4 must not run"
         );
         assert!(harness.cache.diagnostics().invalidation_reasons.is_empty());
+    }
+
+    #[test]
+    fn writable_change_paths_excludes_opened_files_and_flags_unopened_writable_files() {
+        let dir = std::env::temp_dir().join(format!("p4deck-sync-writable-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let opened_file = dir.join("opened.txt");
+        let unopened_file = dir.join("unopened.txt");
+        std::fs::write(&opened_file, b"opened").unwrap();
+        std::fs::write(&unopened_file, b"unopened").unwrap();
+
+        let entries = vec![
+            SyncPlanEntry {
+                kind: SyncChangeKind::Updated,
+                depot_path: Some("//depot/opened.txt".into()),
+                client_path: Some(opened_file.to_string_lossy().into_owned()),
+                revision: Some(2),
+                message: "updating".into(),
+            },
+            SyncPlanEntry {
+                kind: SyncChangeKind::Updated,
+                depot_path: Some("//depot/unopened.txt".into()),
+                client_path: Some(unopened_file.to_string_lossy().into_owned()),
+                revision: Some(2),
+                message: "updating".into(),
+            },
+        ];
+        let mut opened_paths = BTreeSet::new();
+        opened_paths.insert("//depot/opened.txt".into());
+
+        let flagged = writable_change_paths(&entries, &opened_paths);
+        assert_eq!(flagged, vec![unopened_file.to_string_lossy().into_owned()]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

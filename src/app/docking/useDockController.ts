@@ -73,6 +73,7 @@ export function useDockController(props: DockProps) {
         component: "page",
         title: latest.current.labels[kind],
         params,
+        inactive: Boolean(api.current.activePanel),
       });
   };
   const open: DockHandle["open"] = (
@@ -210,22 +211,43 @@ export function useDockController(props: DockProps) {
     return () => removeEventListener("storage", handler);
   }, []);
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
+    let unlistenReturned: (() => void) | undefined;
+    let unlistenDockBack: (() => void) | undefined;
     let disposed = false;
-    if (isTauri() && !detachedPage)
-      void listen<string>("panel-returned", ({ payload }) => {
+    const dockedBack = new Set<string>();
+    if (isTauri() && !detachedPage) {
+      void listen<string>("panel-dock-back", ({ payload }) => {
         if (panelKind(payload)) {
+          dockedBack.add(payload);
           nativeWindows.current.delete(payload);
           persistFloating();
           restorePanel(payload);
         }
       }).then((fn) => {
         if (disposed) fn();
-        else unlisten = fn;
+        else unlistenDockBack = fn;
       });
+      void listen<string>("panel-returned", ({ payload }) => {
+        const kind = panelKind(payload);
+        if (kind) {
+          nativeWindows.current.delete(payload);
+          persistFloating();
+          if (dockedBack.delete(payload)) return;
+          if (!isMultiPage(kind)) {
+            restorePanel(payload);
+          } else {
+            storage.removeItem(`p4deck.panel.${payload}`);
+          }
+        }
+      }).then((fn) => {
+        if (disposed) fn();
+        else unlistenReturned = fn;
+      });
+    }
     return () => {
       disposed = true;
-      unlisten?.();
+      unlistenReturned?.();
+      unlistenDockBack?.();
       disposables.current.forEach((d) => d.dispose());
     };
   }, []);
@@ -283,11 +305,35 @@ export function useDockController(props: DockProps) {
     }
   };
 
-  const popoutPage: DockHandle["popoutPage"] = async (page) => {
+  const popoutPage: DockHandle["popoutPage"] = async (page, target) => {
     const dock = api.current;
     if (!dock) return;
-    open(page);
-    const panel = reusablePanel(dock.panels, page);
+    if (isTauri() && isMultiPage(page) && target !== undefined) {
+      const existing = reusablePanel(dock.panels, page, target);
+      if (existing) {
+        await popout(existing);
+        return;
+      }
+      const id = `${page}--${crypto.randomUUID()}`;
+      try {
+        setError("");
+        storage.setItem(
+          `p4deck.panel.${id}`,
+          JSON.stringify({ target, locked: true }),
+        );
+        await invoke("open_panel_window", {
+          page: id,
+          binding: latest.current.runtimeBinding,
+        });
+        nativeWindows.current.add(id);
+        persistFloating();
+      } catch (cause) {
+        setError(String(cause));
+      }
+      return;
+    }
+    open(page, target, target !== undefined);
+    const panel = reusablePanel(dock.panels, page, target);
     if (panel) await popout(panel);
   };
 
@@ -304,8 +350,15 @@ export function useDockController(props: DockProps) {
       } catch {
         dock.clear();
       }
+      // Ephemeral manual-merge sessions should not reopen automatically on startup.
+      for (const panel of [...dock.panels]) {
+        if (panelKind(panel.id) === "merge") {
+          storage.removeItem(`p4deck.panel.${panel.id}`);
+          dock.removePanel(panel);
+        }
+      }
     }
-    if (!restored) {
+    if (!restored || (!detachedPage && dock.panels.length === 0)) {
       if (detachedPage && panelKind(detachedPage)) restorePanel(detachedPage);
       else props.pages.forEach((page) => open(page));
     }
@@ -313,6 +366,10 @@ export function useDockController(props: DockProps) {
     if (!detachedPage) {
       const saved = readFloatingPanels(storage.getItem("p4deck.nativePanels"));
       for (const record of saved.panels) {
+        if (panelKind(record.id) === "merge") {
+          storage.removeItem(`p4deck.panel.${record.id}`);
+          continue;
+        }
         if (isTauri()) {
           nativeWindows.current.add(record.id);
           void invoke("open_panel_window", {

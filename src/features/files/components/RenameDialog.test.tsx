@@ -107,9 +107,6 @@ it("runs Preview → Review → Confirming → Result and binds the reviewed tok
     />,
   );
   await changeTarget("C:\\workspace\\b.txt");
-  await act(async () => dialogButton("开始预检").click());
-  expect(document.body.textContent).toContain("//depot/main/b.txt");
-  expect(document.body.textContent).toContain("预检通过");
   await act(async () => dialogButton("确认重命名 / 移动").click());
   expect(check).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -129,8 +126,13 @@ it("runs Preview → Review → Confirming → Result and binds the reviewed tok
   expect(refresh).toHaveBeenCalledOnce();
 });
 
-it("invalidates a reviewed token whenever destination input changes", async () => {
-  const check = vi.fn().mockResolvedValue(ready());
+it("clears preflight blockers whenever destination input changes", async () => {
+  const blocked = ready();
+  blocked.ready = false;
+  blocked.token = undefined;
+  blocked.targetSnapshot = undefined;
+  blocked.blockers = [{ code: "targetExists", message: "Destination exists." }];
+  const check = vi.fn().mockResolvedValue(blocked);
   await harness.render(
     <RenameDialog
       node={node}
@@ -141,14 +143,13 @@ it("invalidates a reviewed token whenever destination input changes", async () =
     />,
   );
   await changeTarget("C:\\workspace\\b.txt");
-  await act(async () => dialogButton("开始预检").click());
-  expect(dialogButton("确认重命名 / 移动")).toBeTruthy();
+  await act(async () => dialogButton("确认重命名 / 移动").click());
+  expect(dialogButton("确认重命名 / 移动").disabled).toBe(true);
   await changeTarget("C:\\workspace\\c.txt");
-  expect(dialogButton("确认重命名 / 移动")).toBeUndefined();
-  expect(dialogButton("开始预检")).toBeTruthy();
+  expect(dialogButton("确认重命名 / 移动").disabled).toBe(false);
 });
 
-it("renders case-only and target-exists blockers without exposing confirm", async () => {
+it("renders case-only and target-exists blockers without executing", async () => {
   const blocked = ready();
   blocked.ready = false;
   blocked.token = undefined;
@@ -172,7 +173,7 @@ it("renders case-only and target-exists blockers without exposing confirm", asyn
     />,
   );
   await changeTarget("C:\\workspace\\A.txt");
-  await act(async () => dialogButton("开始预检").click());
+  await act(async () => dialogButton("确认重命名 / 移动").click());
   expect(document.body.textContent).toContain("Case-only rename is blocked");
   expect(document.body.textContent).toContain("Destination exists");
   expect(dialogButton("确认重命名 / 移动").disabled).toBe(true);
@@ -204,7 +205,6 @@ it("shows structured command failure and performs the requested refresh", async 
     />,
   );
   await changeTarget("C:\\workspace\\b.txt");
-  await act(async () => dialogButton("开始预检").click());
   await act(async () => dialogButton("确认重命名 / 移动").click());
   expect(document.body.textContent).toContain("commandFailure");
   expect(document.body.textContent).toContain("Refresh both paths");

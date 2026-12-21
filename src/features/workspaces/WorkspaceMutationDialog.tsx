@@ -11,7 +11,6 @@ import {
   type WorkspaceMutationActionLookup,
 } from "../actions/workflowReceipt";
 import type {
-  WorkspaceMutationPreview,
   WorkspaceMutationRequest,
   WorkspaceMutationResult,
 } from "../../shared/contracts";
@@ -46,6 +45,7 @@ export function WorkspaceMutationDialog({
     connection: ConnectionSnapshot;
   }): Promise<WorkspaceMutationActionLookup>;
 }) {
+  const locale = zh ? "zh-CN" : "en-US";
   const [name, setName] = useState(request.workspace);
   const clearUnsaved = useUnsavedEditor(
     name !== request.workspace ? "dirty" : "clean",
@@ -54,35 +54,13 @@ export function WorkspaceMutationDialog({
     clearUnsaved();
     closeCallback();
   };
-  const [preview, setPreview] = useState<WorkspaceMutationPreview>();
   const [result, setResult] = useState<WorkspaceMutationResult>();
-  const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const session = useOperationSession();
   // Latest dispatch id, shown in the result and used by explicit cancel.
   const operationId = useRef<string | undefined>(undefined);
-  async function inspect() {
-    if (busy) return;
-    // The preflight request carries no operation id, so unmounting only drops
-    // its result locally and never asks the host to cancel anything.
-    const lease = session.start("operation", { cancelBackend: false });
-    setBusy(true);
-    setError("");
-    setResult(undefined);
-    try {
-      const value = await backend.preflightWorkspaceMutation({
-        ...request,
-        newName: request.action === "rename" ? name.trim() : undefined,
-      });
-      if (session.isCurrent(lease)) setPreview(value);
-    } catch (e) {
-      if (session.isCurrent(lease)) setError(String(e));
-    } finally {
-      if (session.isCurrent(lease)) setBusy(false);
-      session.finish(lease);
-    }
-  }
+
   async function recover(
     id: string,
     dispatching: ConnectionSnapshot,
@@ -104,6 +82,7 @@ export function WorkspaceMutationDialog({
     }
     return undefined;
   }
+
   function apply(value: WorkspaceMutationResult) {
     setResult(value);
     if (value.outcome === "succeeded" && value.verified) {
@@ -115,16 +94,23 @@ export function WorkspaceMutationDialog({
     if (onRefresh) onRefresh();
     else onDone();
   }
+
   async function confirm() {
-    if (!preview || busy) return;
-    if (request.action === "delete" && !acknowledged) return;
+    if (busy) return;
     const lease = session.start("operation");
     operationId.current = lease.operationId;
     setBusy(true);
-    setPreview(undefined);
     setError("");
+    setResult(undefined);
     let dispatching: ConnectionSnapshot | undefined;
+    let preflightIssued = false;
     try {
+      const preview = await backend.preflightWorkspaceMutation({
+        ...request,
+        newName: request.action === "rename" ? name.trim() : undefined,
+      });
+      if (!session.isCurrent(lease)) return;
+      preflightIssued = true;
       dispatching = await (
         connectionProvider ?? (() => backend.companySubmitConnectionSnapshot())
       )();
@@ -132,7 +118,7 @@ export function WorkspaceMutationDialog({
       if (String(preview.request.expectedGeneration) !== dispatching.generation)
         throw new Error(
           tFor(
-            zh ? "zh-CN" : "en-US",
+            locale,
             "workspaces.connection.generation.changed.no.workspace.mutation",
           ),
         );
@@ -149,9 +135,11 @@ export function WorkspaceMutationDialog({
       apply(value);
     } catch (cause) {
       if (!session.isCurrent(lease)) return;
-      const recovered = dispatching
-        ? await recover(lease.operationId, dispatching)
-        : undefined;
+      if (!preflightIssued || !dispatching) {
+        setError(String(cause));
+        return;
+      }
+      const recovered = await recover(lease.operationId, dispatching);
       if (!session.isCurrent(lease)) return;
       if (recovered) {
         apply(recovered);
@@ -163,11 +151,11 @@ export function WorkspaceMutationDialog({
         outcome: "unknown",
         failure: message,
         message: tFor(
-          zh ? "zh-CN" : "en-US",
+          locale,
           "workspaces.outcome.uncertain.the.operation.may.have",
         ),
-        workspace: preview.request.workspace,
-        action: preview.request.action,
+        workspace: request.workspace,
+        action: request.action,
         verified: false,
       });
     } finally {
@@ -175,12 +163,25 @@ export function WorkspaceMutationDialog({
       session.finish(lease);
     }
   }
+
   const resultVerified =
     result?.outcome === "succeeded" && result.verified === true;
+  const renameInvalid =
+    request.action === "rename" &&
+    (!name.trim() ||
+      name.trim().toLowerCase() === request.workspace.toLowerCase());
+
   return (
     <Dialog
-      title={`${request.action === "rename" ? tFor(zh ? "zh-CN" : "en-US", "workspaces.rename.workspace") : tFor(zh ? "zh-CN" : "en-US", "workspaces.delete.workspace")} '${request.workspace}'`}
+      title={tFor(
+        locale,
+        request.action === "rename"
+          ? "workspaces.rename.workspace"
+          : "workspaces.delete.workspace",
+        { p1: request.workspace },
+      )}
       zh={zh}
+      danger={request.action === "delete"}
       busy={busy}
       onRequestClose={() => {
         if (!busy) onClose();
@@ -188,7 +189,7 @@ export function WorkspaceMutationDialog({
       footer={
         <>
           <button disabled={busy} onClick={onClose}>
-            {tFor(zh ? "zh-CN" : "en-US", "workspaces.cancel")}
+            {tFor(locale, "workspaces.cancel")}
           </button>
           {busy && (
             <button
@@ -196,27 +197,23 @@ export function WorkspaceMutationDialog({
                 void backend.cancelOperation(operationId.current ?? "")
               }
             >
-              {tFor(zh ? "zh-CN" : "en-US", "workspaces.cancel.operation")}
+              {tFor(locale, "workspaces.cancel.operation")}
             </button>
           )}
           {!result && (
             <button
-              disabled={
-                busy ||
-                (!!preview && request.action === "delete" && !acknowledged)
-              }
-              onClick={() => void (preview ? confirm() : inspect())}
+              className={request.action === "delete" ? "danger" : "primary"}
+              disabled={busy || renameInvalid}
+              onClick={() => void confirm()}
             >
               {busy
-                ? tFor(zh ? "zh-CN" : "en-US", "workspaces.working")
-                : preview
-                  ? tFor(zh ? "zh-CN" : "en-US", "workspaces.confirm")
-                  : tFor(zh ? "zh-CN" : "en-US", "workspaces.review")}
+                ? tFor(locale, "workspaces.working")
+                : tFor(locale, "workspaces.confirm")}
             </button>
           )}
           {result && (
             <button className="primary" onClick={onClose}>
-              {tFor(zh ? "zh-CN" : "en-US", "workspaces.close")}
+              {tFor(locale, "workspaces.close")}
             </button>
           )}
         </>
@@ -225,66 +222,29 @@ export function WorkspaceMutationDialog({
       <p>
         {request.action === "delete"
           ? tFor(
-              zh ? "zh-CN" : "en-US",
+              locale,
               "workspaces.delete.only.the.workspace.definition.local",
             )
-          : tFor(
-              zh ? "zh-CN" : "en-US",
-              "workspaces.use.native.server.rename.preserving.work",
-            )}
+          : tFor(locale, "workspaces.use.native.server.rename.preserving.work")}
       </p>
       {request.action === "rename" && !result && (
         <label>
-          {tFor(zh ? "zh-CN" : "en-US", "workspaces.new.name")}
+          {tFor(locale, "workspaces.new.name")}
           <input
+            data-dialog-autofocus
             disabled={busy}
             value={name}
             onChange={(e) => {
               setName(e.target.value);
-              setPreview(undefined);
+              setError("");
             }}
           />
         </label>
       )}
-      {preview && !result && (
-        <>
-          <DialogNotice>
-            {preview.request.workspace}
-            {preview.request.newName ? ` → ${preview.request.newName}` : ""}
-            <br />
-            Root: {preview.root}
-            <br />
-            Stream: {preview.stream || "—"}
-            <br />
-            {tFor(
-              zh ? "zh-CN" : "en-US",
-              "workspaces.confirm.this.target.it.will.be",
-            )}
-          </DialogNotice>
-          {request.action === "delete" && (
-            <DialogNotice error>
-              {tFor(
-                zh ? "zh-CN" : "en-US",
-                "workspaces.deleting.the.workspace.definition.cannot.be",
-              )}
-            </DialogNotice>
-          )}
-          {request.action === "delete" && (
-            <label className="workflow-checkbox">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(event) => setAcknowledged(event.target.checked)}
-              />
-              {tFor(zh ? "zh-CN" : "en-US", "workspaces.i.permanently.deletes")}
-            </label>
-          )}
-        </>
-      )}
       {busy && !result && (
         <DialogNotice>
           {tFor(
-            zh ? "zh-CN" : "en-US",
+            locale,
             "workspaces.operation.in.progress.closing.is.protected",
           )}
         </DialogNotice>
@@ -293,16 +253,10 @@ export function WorkspaceMutationDialog({
         <DialogNotice error={!resultVerified}>
           <strong>
             {resultVerified
-              ? tFor(
-                  zh ? "zh-CN" : "en-US",
-                  "workspaces.verified.by.server.readback",
-                )
+              ? tFor(locale, "workspaces.verified.by.server.readback")
               : result.outcome === "unknown"
-                ? tFor(zh ? "zh-CN" : "en-US", "workspaces.outcome.uncertain")
-                : tFor(
-                    zh ? "zh-CN" : "en-US",
-                    "workspaces.operation.did.not.succeed",
-                  )}
+                ? tFor(locale, "workspaces.outcome.uncertain")
+                : tFor(locale, "workspaces.operation.did.not.succeed")}
           </strong>
           <br />
           {result.message}
@@ -316,33 +270,32 @@ export function WorkspaceMutationDialog({
             result.observedExists !== undefined && (
               <>
                 <br />
-                {tFor(zh ? "zh-CN" : "en-US", "workspaces.workspace.readback")}
+                {tFor(locale, "workspaces.workspace.readback")}
                 {result.observedExists
-                  ? tFor(zh ? "zh-CN" : "en-US", "workspaces.still.exists")
-                  : tFor(zh ? "zh-CN" : "en-US", "workspaces.no.longer.exists")}
+                  ? tFor(locale, "workspaces.still.exists")
+                  : tFor(locale, "workspaces.no.longer.exists")}
               </>
             )}
           {request.action === "rename" &&
             result.observedExists !== undefined && (
               <>
                 <br />
-                {tFor(zh ? "zh-CN" : "en-US", "workspaces.old.name.readback")}
+                {tFor(locale, "workspaces.old.name.readback")}
                 {result.observedExists
-                  ? tFor(zh ? "zh-CN" : "en-US", "workspaces.still.exists")
-                  : tFor(zh ? "zh-CN" : "en-US", "workspaces.no.longer.exists")}
+                  ? tFor(locale, "workspaces.still.exists")
+                  : tFor(locale, "workspaces.no.longer.exists")}
               </>
             )}
         </DialogNotice>
       )}
       {(result?.outcome === "unknown" || error) && !resultVerified && (
         <DialogNotice error>
-          {tFor(zh ? "zh-CN" : "en-US", "workspaces.uncertain.never.retried")}
+          {tFor(locale, "workspaces.uncertain.never.retried")}
         </DialogNotice>
       )}
       {operationId.current && (
         <p className="workflow-context">
-          {tFor(zh ? "zh-CN" : "en-US", "workspaces.operation")}{" "}
-          {operationId.current}
+          {tFor(locale, "workspaces.operation")} {operationId.current}
         </p>
       )}
       {error && !result && <DialogNotice error>{error}</DialogNotice>}

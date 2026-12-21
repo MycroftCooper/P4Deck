@@ -1,4 +1,11 @@
 import { t } from "../../../shared/i18n";
+import {
+  SyncDialog,
+  type SyncDialogRequest,
+} from "../../files/components/SyncDialog";
+import { commandActions } from "../../../app/commands/actionCatalog";
+import { invalidateData } from "../../../shared/cache/dataEffects";
+import { useOptionalMenuEnvironment } from "../../../app/context-menu/environment";
 import { GraphInvestigationDialog } from "./GraphInvestigationDialog";
 import { GraphFocusPanel } from "./GraphFocusPanel";
 import {
@@ -111,6 +118,9 @@ export function FileReviewPage({
   }>();
   const [refresh, setRefresh] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [syncRequest, setSyncRequest] = useState<SyncDialogRequest>();
+  const graphScrollRef = useRef<HTMLDivElement>(null);
+  const env = useOptionalMenuEnvironment();
   const [investigationOpen, setInvestigationOpen] = useState(false);
   const [focusMode, setFocusMode] = useState<GraphFocusMode>("target");
   const [graphTarget, setGraphTarget] = useState("");
@@ -176,6 +186,7 @@ export function FileReviewPage({
   const refreshSeen = useRef(refresh);
   useEffect(() => {
     setInvestigationOpen(false);
+    setSyncRequest(undefined);
     setGraphTarget("");
     setLaneOverride(undefined);
     setFocusMode("target");
@@ -624,6 +635,16 @@ export function FileReviewPage({
   return (
     <section className="workspaces-page file-review-page">
       {refreshButton}
+      {syncRequest && (
+        <SyncDialog
+          request={syncRequest}
+          connectionKey={primaryOwner}
+          demo={runtime.mode === "mock"}
+          zh={zh}
+          onDismiss={() => setSyncRequest(undefined)}
+          onRefresh={() => invalidateData(commandActions.getRevision.effects)}
+        />
+      )}
       {investigationOpen && rawGraph?.nodes.find((n) => n.id === sourceId) && (
         <GraphInvestigationDialog
           key={primaryOwner}
@@ -648,6 +669,17 @@ export function FileReviewPage({
           "在 Swarm 中打开": swarmMenuAction(runtime, zh, {
             kind: "file",
             depotPath: queryPath,
+          }),
+          修订图适应视图: action(() => {
+            const container = graphScrollRef.current;
+            if (!container || bounds.width <= 0 || bounds.height <= 0) {
+              setZoom(1);
+              return;
+            }
+            const fitX = (container.clientWidth - 24) / bounds.width;
+            const fitY = (container.clientHeight - 24) / bounds.height;
+            const fit = Math.min(fitX, fitY, 1.5);
+            setZoom(Math.max(0.25, Math.min(3, Number(fit.toFixed(2)) || 1)));
           }),
           修订图重置缩放: action(() => setZoom(1)),
         }))}
@@ -766,7 +798,7 @@ export function FileReviewPage({
               : t("browse.no.revisions")}
           </div>
         ) : (
-          <div className="graph-scroll">
+          <div className="graph-scroll" ref={graphScrollRef}>
             <svg
               className="review-graph"
               aria-label="Revision graph"
@@ -845,6 +877,98 @@ export function FileReviewPage({
                         ),
                       ),
                       "复制 CL 编号": copy(node.changelistId),
+                      查看此修订: action(
+                        () =>
+                          env?.openFilePage("preview", {
+                            id: node.depotPath,
+                            name:
+                              node.depotPath.split("/").pop() || node.depotPath,
+                            kind: "file",
+                            absolutePath: "",
+                            relativePath: node.depotPath,
+                            depotPath: node.depotPath,
+                            revision: node.revision,
+                            state: "controlled",
+                          }),
+                        node.depotPath && env?.openFilePage
+                          ? undefined
+                          : t("browse.no.revisions"),
+                      ),
+                      在新页签查看此修订: action(
+                        () =>
+                          env?.openFilePage(
+                            "preview",
+                            {
+                              id: node.depotPath,
+                              name:
+                                node.depotPath.split("/").pop() ||
+                                node.depotPath,
+                              kind: "file",
+                              absolutePath: "",
+                              relativePath: node.depotPath,
+                              depotPath: node.depotPath,
+                              revision: node.revision,
+                              state: "controlled",
+                            },
+                            true,
+                          ),
+                        node.depotPath && env?.openFilePage
+                          ? undefined
+                          : t("browse.no.revisions"),
+                      ),
+                      与上一修订比较: action(
+                        () =>
+                          (onCompareRevisions ?? env?.openComparison)?.(
+                            node.depotPath,
+                            {
+                              left: node.revision - 1,
+                              right: node.revision,
+                            },
+                          ),
+                        node.revision > 1 &&
+                          (onCompareRevisions || env?.openComparison)
+                          ? undefined
+                          : t("browse.select.valid.revisions"),
+                      ),
+                      与工作副本比较: action(
+                        () =>
+                          (onCompareRevisions ?? env?.openComparison)?.(
+                            node.depotPath,
+                            {
+                              left: node.revision,
+                              right: { kind: "workspace" },
+                            },
+                          ),
+                        node.revision > 0 &&
+                          (onCompareRevisions || env?.openComparison)
+                          ? undefined
+                          : t("browse.select.valid.revisions"),
+                      ),
+                      "获取此修订…": action(
+                        (source) =>
+                          setSyncRequest({
+                            nodes: [
+                              {
+                                id: node.depotPath,
+                                name:
+                                  node.depotPath.split("/").pop() ||
+                                  node.depotPath,
+                                kind: "file",
+                                absolutePath: "",
+                                relativePath: node.depotPath,
+                                depotPath: node.depotPath,
+                                state: "controlled",
+                              },
+                            ],
+                            revisionMode: "choose",
+                            fixedRevision: node.revision,
+                            scopeLabel: `${node.depotPath}#${node.revision}`,
+                            source: source ?? null,
+                          }),
+                        remoteReady && node.revision > 0
+                          ? undefined
+                          : t("browse.connection.file.revision"),
+                      ),
                       "在 Swarm 中打开": swarmMenuAction(runtime, zh, {
                         kind: "file",
                         depotPath: node.depotPath,

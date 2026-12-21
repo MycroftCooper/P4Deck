@@ -122,13 +122,14 @@ export function useCommandDialogs(
   client: string,
   zh: boolean,
   demo = false,
-  targetKey = "",
+  _targetKey = "",
   onFileLockRefresh?: (nodes: WorkspaceNode[]) => Promise<void> | void,
+  onOpenMergeWindow?: (depotPath: string) => void,
 ) {
   const gateway = useDialogRequest<
     Request,
     string | boolean | CheckoutDestination
-  >(`${connectionKey}:${targetKey}`);
+  >(connectionKey);
   const latest = useRef(connectionKey);
   latest.current = connectionKey;
   const close = () => gateway.answer(null);
@@ -217,6 +218,7 @@ export function useCommandDialogs(
             demo={demo}
             zh={zh}
             onDismiss={close}
+            onOpenMergeWindow={onOpenMergeWindow}
           />
         );
         break;
@@ -354,7 +356,7 @@ export function useCommandDialogs(
     element,
     pending: !!request,
     open: (request: PreviewRequest) => {
-      void gateway.ask(request);
+      gateway.show(request);
     },
     getRevision: async (value: RevisionRequest) => {
       const answer = await gateway.ask({ kind: "revision", value });

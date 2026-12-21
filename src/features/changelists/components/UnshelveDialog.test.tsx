@@ -118,11 +118,12 @@ function renderDialog(overrides: {
   );
 }
 
-it("creates the changelist once before preflight and reuses it on re-check", async () => {
+it("automatically creates the changelist and runs preflight on open, reusing it on retry", async () => {
   const createChange = vi.fn().mockResolvedValue(31899);
   const deleteChange = vi.fn().mockResolvedValue(undefined);
   const check = vi
     .fn()
+    .mockRejectedValueOnce(new Error("transient network error"))
     .mockImplementation((requestValue: UnshelvePreflightRequest) =>
       Promise.resolve(
         unshelveCheck(
@@ -132,12 +133,6 @@ it("creates the changelist once before preflight and reuses it on re-check", asy
       ),
     );
   await renderDialog({ createChange, deleteChange, check });
-  const initialValues = [
-    ...document.querySelectorAll<HTMLInputElement>("dialog input"),
-  ].map((input) => input.value);
-  expect(initialValues.join(" | ")).toContain("Unshelved from CL7");
-  expect(document.body.textContent).not.toContain("已创建 CL");
-  await act(async () => dialogButton("运行预检").click());
   expect(createChange).toHaveBeenCalledTimes(1);
   expect(createChange).toHaveBeenCalledWith("Unshelved from CL7");
   expect(check).toHaveBeenCalledTimes(1);
@@ -154,10 +149,49 @@ it("creates the changelist once before preflight and reuses it on re-check", asy
       .map((input) => input.value)
       .join(" | "),
   ).toContain("CL 31899");
-  await act(async () => dialogButton("运行预检").click());
+  await act(async () => dialogButton("重试").click());
   expect(createChange).toHaveBeenCalledTimes(1);
   expect(check).toHaveBeenCalledTimes(2);
   expect(check.mock.calls[1][0]).toMatchObject({ targetChangeId: 31899 });
+  expect(dialogButton("确认 Unshelve").disabled).toBe(false);
+});
+
+it("hides risk-free mappings and only renders mappings with risks", async () => {
+  const createChange = vi.fn().mockResolvedValue(31899);
+  const deleteChange = vi.fn().mockResolvedValue(undefined);
+  const check = vi
+    .fn()
+    .mockImplementation((requestValue: UnshelvePreflightRequest) =>
+      Promise.resolve({
+        ...unshelveCheck(
+          requestValue.targetWorkspace,
+          requestValue.targetChangeId,
+        ),
+        mappings: [
+          {
+            depotPath: "//depot/clean",
+            targetPath: "C:/workspace/clean",
+            mapped: true,
+            locallyModified: false,
+            locked: false,
+            resolveRisk: "none" as const,
+          },
+          {
+            depotPath: "//depot/risky",
+            targetPath: "C:/workspace/risky",
+            mapped: true,
+            locallyModified: true,
+            locked: false,
+            resolveRisk: "likely" as const,
+          },
+        ],
+      }),
+    );
+  await renderDialog({ createChange, deleteChange, check });
+  const tableText =
+    document.querySelector(".workflow-mapping-table")?.textContent ?? "";
+  expect(tableText).toContain("//depot/risky");
+  expect(tableText).not.toContain("//depot/clean");
 });
 
 it("deletes the newly created empty CL when it closes before confirm", async () => {
@@ -174,7 +208,6 @@ it("deletes the newly created empty CL when it closes before confirm", async () 
       ),
     );
   await renderDialog({ createChange, deleteChange, check });
-  await act(async () => dialogButton("运行预检").click());
   expect(createChange).toHaveBeenCalledTimes(1);
   expect(deleteChange).not.toHaveBeenCalled();
   await act(async () => harness.render(<div />));
@@ -197,10 +230,6 @@ it("keeps the created CL after confirm even when the dialog closes", async () =>
     );
   const execute = vi.fn().mockResolvedValue(success("Unshelved"));
   await renderDialog({ createChange, deleteChange, check, execute });
-  await act(async () => dialogButton("运行预检").click());
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-  );
   await act(async () => dialogButton("确认 Unshelve").click());
   expect(execute).toHaveBeenCalledTimes(1);
   expect(execute.mock.calls[0][0]).toMatchObject({
@@ -228,7 +257,6 @@ it("never deletes the created CL through a different connection", async () => {
       ),
     );
   await renderDialog({ createChange, deleteChange, check });
-  await act(async () => dialogButton("运行预检").click());
   expect(createChange).toHaveBeenCalledTimes(1);
   // The connection changes before the user confirms: the CL id now belongs to
   // another scope, so closing must not ask the new connection to delete it.
@@ -250,7 +278,6 @@ it("does not run preflight when creating the changelist is unconfirmed", async (
   const deleteChange = vi.fn().mockResolvedValue(undefined);
   const check = vi.fn();
   await renderDialog({ createChange, deleteChange, check });
-  await act(async () => dialogButton("运行预检").click());
   expect(createChange).toHaveBeenCalledTimes(1);
   expect(check).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("unconfirmed creation");

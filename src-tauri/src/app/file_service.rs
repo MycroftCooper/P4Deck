@@ -529,7 +529,7 @@ impl FileService {
         }
         snapshot
             .files
-            .sort_by_key(|status| local_path_key(&status.path));
+            .sort_by_cached_key(|status| local_path_key(&status.path));
         if snapshot.files.len() > Self::WORKSPACE_LIST_SAFETY_LIMIT {
             snapshot.files.truncate(Self::WORKSPACE_LIST_SAFETY_LIMIT);
             snapshot.truncated = true;
@@ -658,7 +658,7 @@ impl FileService {
     ) -> Result<FileActionResult, String> {
         if matches!(
             request.action,
-            FileAction::GetLatest | FileAction::GetRevision | FileAction::RemoveFromWorkspace
+            FileAction::GetLatest | FileAction::GetRevision
         ) {
             return Err("Sync mutations must use the preview_sync and confirm_sync APIs".into());
         }
@@ -2336,11 +2336,12 @@ fn status_snapshot(
         .iter()
         .map(|entry| (local_path_key(&entry.absolute_path), entry))
         .collect::<HashMap<_, _>>();
-    let mut files = HashMap::<String, CachedFileStatus>::new();
-    let mut depot_paths = HashMap::<String, String>::new();
-    let mut client_paths = HashMap::<String, String>::new();
+    let estimated = fstat.events.len();
+    let mut files = HashMap::<String, CachedFileStatus>::with_capacity(estimated);
+    let mut depot_paths = HashMap::<String, String>::with_capacity(estimated);
+    let mut client_paths = HashMap::<String, String>::with_capacity(estimated);
     let mut fstat_count = 0usize;
-    for value in json_values(fstat) {
+    for value in json_values_iter(fstat) {
         let Some(path) = value
             .get("path")
             .or_else(|| value.get("clientFile"))
@@ -2466,7 +2467,7 @@ fn status_snapshot(
         }
     }
 
-    for value in json_values(opened) {
+    for value in json_values_iter(opened) {
         let Some(action) = value
             .get("action")
             .and_then(Value::as_str)
@@ -2644,7 +2645,7 @@ pub(crate) fn fstat_status_snapshot(result: &OperationResult) -> StatusSnapshot 
     let mut snapshot = status_snapshot(result, &empty, None, &empty, &[], false, &[]);
     snapshot
         .files
-        .sort_by_key(|status| local_path_key(&status.path));
+        .sort_by_cached_key(|status| local_path_key(&status.path));
     snapshot
 }
 
@@ -2911,20 +2912,30 @@ fn fstat_summary(
     opened: Option<WorkspaceOpenedAction>,
     unresolved: bool,
 ) -> String {
-    let mut parts = vec![format!(
-        "have revision {}, head revision {}",
-        have.map(|value| value.to_string())
-            .unwrap_or_else(|| "none".into()),
-        head.map(|value| value.to_string())
-            .unwrap_or_else(|| "none".into())
-    )];
+    use std::fmt::Write;
+    let mut out = String::with_capacity(64);
+    let _ = write!(&mut out, "have revision ");
+    match have {
+        Some(v) => {
+            let _ = write!(&mut out, "{v}");
+        }
+        None => out.push_str("none"),
+    }
+    out.push_str(", head revision ");
+    match head {
+        Some(v) => {
+            let _ = write!(&mut out, "{v}");
+        }
+        None => out.push_str("none"),
+    }
     if let Some(action) = opened {
-        parts.push(format!("opened for {}", opened_action_name(action)));
+        out.push_str(", opened for ");
+        out.push_str(opened_action_name(action));
     }
     if unresolved {
-        parts.push("unresolved integration records exist".into());
+        out.push_str(", unresolved integration records exist");
     }
-    parts.join(", ")
+    out
 }
 
 fn command_errors(
@@ -3417,12 +3428,18 @@ fn plain_relative(root: &Path, path: &Path) -> Option<String> {
     }
 }
 fn local_path_key(path: &str) -> String {
-    let normalized = display_path(Path::new(path)).replace('\\', "/");
-    if cfg!(windows) {
-        normalized.to_ascii_lowercase()
-    } else {
-        normalized
+    let plain = crate::local_path::plain_local_path(path);
+    let mut out = String::with_capacity(plain.len());
+    for ch in plain.chars() {
+        if ch == '\\' {
+            out.push('/');
+        } else if cfg!(windows) {
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
     }
+    out
 }
 fn secure_path(root: &Path, input: &str, must_exist: bool) -> Result<PathBuf, String> {
     let raw = Path::new(input);
@@ -3446,13 +3463,15 @@ fn secure_path(root: &Path, input: &str, must_exist: bool) -> Result<PathBuf, St
     }
     Ok(candidate)
 }
-fn json_values(result: &OperationResult) -> Vec<Value> {
+fn json_values_iter(result: &OperationResult) -> impl Iterator<Item = Value> + '_ {
     result
         .events
         .iter()
         .filter_map(|event| event.message.as_deref())
         .filter_map(|line| serde_json::from_str(line).ok())
-        .collect()
+}
+fn json_values(result: &OperationResult) -> Vec<Value> {
+    json_values_iter(result).collect()
 }
 fn number(value: &Value, key: &str) -> Option<i64> {
     value.get(key).and_then(Value::as_i64).or_else(|| {

@@ -13,7 +13,7 @@ export interface DockHandle {
     comparison?: RevisionComparison,
   ): void;
   closeAll(): void;
-  popoutPage(page: PageId): Promise<void>;
+  popoutPage(page: PageId, target?: string): Promise<void>;
 }
 export interface DockProps {
   zh: boolean;

@@ -31,9 +31,16 @@ export function useDialogRequest<T, R>(scope: string) {
       setEntry({ scope, value });
     });
   };
+  const show = (value: T) => {
+    if (!mounted.current) return;
+    if (pending.current) return;
+    pending.current = () => undefined;
+    setEntry({ scope: latestScope.current, value });
+  };
   return {
     request: entry?.scope === scope ? entry.value : undefined,
     ask,
+    show,
     answer,
   };
 }

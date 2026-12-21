@@ -1,4 +1,4 @@
-﻿import { t } from "../../../shared/i18n";
+import { t, tFor } from "../../../shared/i18n";
 import { ResizableTable } from "../../../app/context-menu/ResizableTable";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { backend } from "../../../infrastructure/backend";
@@ -6,6 +6,7 @@ import type {
   ClientWorkspace,
   PendingChange,
   PendingChangeMutationResult,
+  UnshelveMapping,
   UnshelvePreflight,
   UnshelvePreflightRequest,
   WorkflowConfirmation,
@@ -59,7 +60,6 @@ interface ReviewState {
   lifecycle?: ShelfUnshelveLifecycle;
   refreshFailed: boolean;
   message: string;
-  ack: boolean;
 }
 
 const INITIAL_REVIEW: ReviewState = {
@@ -69,13 +69,11 @@ const INITIAL_REVIEW: ReviewState = {
   lifecycle: undefined,
   refreshFailed: false,
   message: "",
-  ack: false,
 };
 
 type ReviewEvent =
   | { type: "phase"; value: Phase }
   | { type: "preflight"; value: UnshelvePreflight | undefined }
-  | { type: "ack"; value: boolean }
   | { type: "message"; value: string }
   | { type: "result"; value: WorkflowResult | undefined }
   | { type: "lifecycle"; value: ShelfUnshelveLifecycle | undefined }
@@ -83,6 +81,16 @@ type ReviewEvent =
 
 function reduceReview(state: ReviewState, event: ReviewEvent): ReviewState {
   return { ...state, [event.type]: event.value };
+}
+
+function mappingHasRisk(mapping: UnshelveMapping): boolean {
+  return (
+    !mapping.mapped ||
+    mapping.locallyModified ||
+    mapping.locked ||
+    mapping.openedChangeId !== undefined ||
+    mapping.resolveRisk !== "none"
+  );
 }
 
 export function UnshelveDialog({
@@ -130,7 +138,7 @@ export function UnshelveDialog({
   /** Best-effort cleanup of the empty CL when the dialog closes before confirm. */
   deleteChange?(changeId: number): Promise<void>;
 }) {
-  const tr = (cn: string, en: string) => (zh ? cn : en);
+  const locale = zh ? "zh-CN" : "en-US";
   const newChange = newChangeDescription !== undefined;
   const newChangeFailure = t(
     "pending.changelist.creation.outcome.is.unconfirmed.refresh",
@@ -191,11 +199,10 @@ export function UnshelveDialog({
   /** New-CL mode: id of the CL created right before the first preflight. */
   const [createdChangeId, setCreatedChangeId] = useState<number>();
   /**
-   * The review's transient output lives in one reducer. These six fields always
+   * The review's transient output lives in one reducer. These five fields always
    * move together at the start of an action, so the transitions below make the
    * "what is cleared when" rule explicit instead of repeating it per handler:
-   * starting an attempt clears the previous attempt's result, a refusal clears
-   * the acknowledgement, and a completed review keeps its acknowledgement.
+   * starting an attempt clears the previous attempt's result.
    */
   const [review, dispatch] = useReducer(reduceReview, INITIAL_REVIEW);
   const session = useOperationSession();
@@ -214,12 +221,11 @@ export function UnshelveDialog({
   const connectionKeyRef = useRef(connectionKey);
   connectionKeyRef.current = connectionKey;
   const staleConnection = snapshot.connectionKey !== connectionKey;
-  const { phase, preflight, result, lifecycle, refreshFailed, message, ack } =
+  const { phase, preflight, result, lifecycle, refreshFailed, message } =
     review;
   const setPhase = (value: Phase) => dispatch({ type: "phase", value });
   const setPreflight = (value: UnshelvePreflight | undefined) =>
     dispatch({ type: "preflight", value });
-  const setAck = (value: boolean) => dispatch({ type: "ack", value });
   const setMessage = (value: string) => dispatch({ type: "message", value });
   const setResult = (value: WorkflowResult | undefined) =>
     dispatch({ type: "result", value });
@@ -238,6 +244,11 @@ export function UnshelveDialog({
       (Number.isSafeInteger(createdChangeId) && createdChangeId > 0)
     : Number.isInteger(targetId) && targetId >= 0;
   const busy = phase === "checking" || phase === "running";
+  const riskyMappings = preflight?.mappings.filter(mappingHasRisk) ?? [];
+  const hasIssues = Boolean(
+    preflight &&
+    (preflight.blockers.length > 0 || preflight.warnings.length > 0),
+  );
 
   useEffect(() => {
     // A new CL lives in the current client; no workspace selection is needed.
@@ -274,12 +285,10 @@ export function UnshelveDialog({
     session.invalidate("dispatch");
     running.current = false;
     setPreflight(undefined);
-    setAck(false);
     setPhase("stale");
   }, [invalidated, session]);
   useTokenExpiry(phase === "ready" ? preflight?.expiresAt : undefined, () => {
     setPhase("stale");
-    setAck(false);
   });
   useEffect(
     () => () => {
@@ -312,9 +321,31 @@ export function UnshelveDialog({
     setLifecycle(undefined);
     setRefreshFailed(false);
     setMessage("");
-    setAck(false);
     setPhase("idle");
   };
+
+  // Automatically inspect when the dialog opens and whenever target options
+  // settle back to idle, so the user does not have to click "Run preflight".
+  useEffect(() => {
+    if (
+      phase !== "idle" ||
+      running.current ||
+      invalidated ||
+      !snapshot.paths.length ||
+      !targetWorkspace ||
+      (!newChange && !validTarget)
+    )
+      return;
+    void inspect();
+  }, [
+    phase,
+    invalidated,
+    snapshot.paths.length,
+    targetWorkspace,
+    newChange,
+    validTarget,
+    targetChange,
+  ]);
 
   async function inspect() {
     if (
@@ -332,7 +363,6 @@ export function UnshelveDialog({
     setResult(undefined);
     setLifecycle(undefined);
     setRefreshFailed(false);
-    setAck(false);
     try {
       let targetChangeId = newChange
         ? createdChangeIdRef.current
@@ -400,8 +430,7 @@ export function UnshelveDialog({
       running.current ||
       invalidated ||
       phase !== "ready" ||
-      !preflight?.token ||
-      !ack
+      !preflight?.token
     )
       return;
     if (preflight.expiresAt <= Date.now()) {
@@ -415,7 +444,6 @@ export function UnshelveDialog({
       setMessage(t("pending.target.not.match"));
       setPhase("failed");
       setPreflight(undefined);
-      setAck(false);
       return;
     }
     // Once confirm is dispatched the CL may hold unshelved files: never delete it.
@@ -475,14 +503,12 @@ export function UnshelveDialog({
       else setPhase("unknown");
       if (run.lifecycle.state !== "commandCompleted") {
         setPreflight(undefined);
-        setAck(false);
       }
     } catch (cause) {
       if (session.isCurrent(lease)) {
         setMessage(String(cause));
         setPhase("failed");
         setPreflight(undefined);
-        setAck(false);
       }
     } finally {
       session.finish(lease);
@@ -542,22 +568,23 @@ export function UnshelveDialog({
               {t("pending.cancel.operation")}
             </button>
           )}
-          <button
-            disabled={
-              busy ||
-              invalidated ||
-              !snapshot.paths.length ||
-              !targetWorkspace ||
-              !validTarget ||
-              phase === "completed"
-            }
-            onClick={() => void inspect()}
-          >
-            {t("pending.run.preflight")}
-          </button>
+          {(phase === "stale" || phase === "failed") && (
+            <button
+              disabled={
+                busy ||
+                invalidated ||
+                !snapshot.paths.length ||
+                !targetWorkspace ||
+                !validTarget
+              }
+              onClick={() => void inspect()}
+            >
+              {t("pending.retry")}
+            </button>
+          )}
           <button
             className="primary"
-            disabled={phase !== "ready" || !preflight?.token || !ack}
+            disabled={phase !== "ready" || !preflight?.token}
             onClick={() => void confirm()}
           >
             {t("pending.confirm.unshelve")}
@@ -616,10 +643,9 @@ export function UnshelveDialog({
             value={
               createdChangeId !== undefined
                 ? `CL ${createdChangeId}`
-                : tr(
-                    `将新建 CL：${newChangeDescription}`,
-                    `Will create CL: ${newChangeDescription}`,
-                  )
+                : tFor(locale, "pending.will.create.cl", {
+                    p1: newChangeDescription ?? "",
+                  })
             }
           />
         ) : (
@@ -655,10 +681,7 @@ export function UnshelveDialog({
           {t("pending.created.cl")} #{createdChangeId}
         </DialogNotice>
       )}
-      <DialogNotice>
-        {t("pending.preflight.verifies.mapping.local.overwrite.risk")}
-      </DialogNotice>
-      {preflight?.mappings.length ? (
+      {riskyMappings.length ? (
         <div className="workflow-mapping-scroll">
           <ResizableTable
             tableId="unshelve-mappings"
@@ -674,7 +697,7 @@ export function UnshelveDialog({
               </tr>
             </thead>
             <tbody>
-              {preflight.mappings.map((mapping) => (
+              {riskyMappings.map((mapping) => (
                 <tr key={mapping.depotPath}>
                   <td>{mapping.depotPath}</td>
                   <td>{mapping.targetPath ?? t("pending.unmapped")}</td>
@@ -698,16 +721,8 @@ export function UnshelveDialog({
           </ResizableTable>
         </div>
       ) : null}
-      {!result && <PreflightStatus state={status} zh={zh} />}
-      {phase === "ready" && (
-        <label className="workflow-checkbox">
-          <input
-            type="checkbox"
-            checked={ack}
-            onChange={(event) => setAck(event.target.checked)}
-          />
-          {t("pending.i.target.mappings")}
-        </label>
+      {!result && (phase !== "ready" || hasIssues) && (
+        <PreflightStatus state={status} zh={zh} />
       )}
       {phase === "running" && (
         <DialogNotice>

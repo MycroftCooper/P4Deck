@@ -27,6 +27,8 @@ const COMMAND_FAMILY: Partial<Record<CommandId, CommandFamily>> = {
   delete: "other",
   revert: "revert",
   revertUnchanged: "revert",
+  reconcile: "other",
+  removeFromWorkspace: "other",
   lock: "other",
   unlock: "other",
 };

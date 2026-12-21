@@ -1,4 +1,4 @@
-﻿import { t } from "../../../shared/i18n";
+import { t } from "../../../shared/i18n";
 import { invalidateShelfObservations } from "../../actions/shelfObservation";
 import { useContext, useEffect, useReducer, useRef, useState } from "react";
 import { MenuEnvironment } from "../../../app/context-menu/environment";
@@ -178,7 +178,7 @@ function ShelfWorkflowDialog({
   }));
   const [replace, setReplace] = useState(false);
   const [review, dispatch] = useReducer(reduceReview, INITIAL_REVIEW);
-  const { phase, preflight, result, lifecycle, refreshFailed, message, ack } =
+  const { phase, preflight, result, lifecycle, refreshFailed, message } =
     review;
   const setPhase = (value: Phase) => dispatch({ type: "phase", value });
   const setPreflight = (value: ShelfPreflight | undefined) =>
@@ -235,6 +235,18 @@ function ShelfWorkflowDialog({
     setMessage("");
     setPhase("idle");
   };
+
+  useEffect(() => {
+    if (
+      phase !== "idle" ||
+      running.current ||
+      invalidated ||
+      snapshot.changeId <= 0 ||
+      !snapshot.paths.length
+    )
+      return;
+    void inspect();
+  }, [phase, invalidated, snapshot.changeId, snapshot.paths.length, replace]);
 
   async function inspect() {
     if (
@@ -294,8 +306,7 @@ function ShelfWorkflowDialog({
       running.current ||
       invalidated ||
       phase !== "ready" ||
-      !preflight?.token ||
-      (risky && !ack)
+      !preflight?.token
     )
       return;
     if (preflight.expiresAt <= Date.now()) {
@@ -418,11 +429,15 @@ function ShelfWorkflowDialog({
       footer={
         <>
           {onBack && (
-            <button disabled={busy} onClick={onBack}>
+            <button disabled={phase === "running"} onClick={onBack}>
               {t("pending.back.to.cl.groups")}
             </button>
           )}
-          <button data-dialog-autofocus disabled={busy} onClick={onDismiss}>
+          <button
+            data-dialog-autofocus
+            disabled={phase === "running"}
+            onClick={onDismiss}
+          >
             {t("pending.close")}
           </button>
           {phase === "running" && (
@@ -430,21 +445,22 @@ function ShelfWorkflowDialog({
               {t("pending.cancel.operation")}
             </button>
           )}
-          <button
-            disabled={
-              busy ||
-              invalidated ||
-              snapshot.changeId <= 0 ||
-              !snapshot.paths.length ||
-              phase === "completed"
-            }
-            onClick={() => void inspect()}
-          >
-            {t("pending.run.preflight")}
-          </button>
+          {(phase === "stale" || phase === "failed") && (
+            <button
+              disabled={
+                busy ||
+                invalidated ||
+                snapshot.changeId <= 0 ||
+                !snapshot.paths.length
+              }
+              onClick={() => void inspect()}
+            >
+              {t("pending.retry")}
+            </button>
+          )}
           <button
             className={risky ? "danger" : "primary"}
-            disabled={phase !== "ready" || !preflight?.token || (risky && !ack)}
+            disabled={phase !== "ready" || !preflight?.token}
             onClick={() => void confirm()}
           >
             {deleting
@@ -489,23 +505,13 @@ function ShelfWorkflowDialog({
         </label>
       )}
       {risky && (
-        <>
-          <DialogNotice error>
-            {deleting
-              ? t("pending.deleted.shelf.revisions.can.no.longer")
-              : t(
-                  "pending.replacement.overwrites.selected.shelf.revisions.unselected",
-                )}
-          </DialogNotice>
-          <label className="workflow-checkbox">
-            <input
-              type="checkbox"
-              checked={ack}
-              onChange={(event) => setAck(event.target.checked)}
-            />
-            {t("pending.i.reviewed.the.scope.and.explicitly")}
-          </label>
-        </>
+        <DialogNotice error>
+          {deleting
+            ? t("pending.deleted.shelf.revisions.can.no.longer")
+            : t(
+                "pending.replacement.overwrites.selected.shelf.revisions.unselected",
+              )}
+        </DialogNotice>
       )}
       {preflight && (
         <div className="workflow-context">

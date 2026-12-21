@@ -7,6 +7,14 @@ import type { MenuBindings } from "./model";
 export interface MenuColumn {
   id: string;
   label: string;
+  sortable?: boolean;
+}
+
+export interface TableSortController {
+  columnId?: string;
+  direction?: "asc" | "desc";
+  onSort(columnId: string, direction: "asc" | "desc"): void;
+  onClear(): void;
 }
 
 /** Lists actual columns even before each table's layout/sort controller exists.
@@ -14,14 +22,30 @@ export interface MenuColumn {
 export function tableMenuBindings(
   columns: MenuColumn[],
   column?: MenuColumn,
+  sort?: TableSortController,
 ): MenuBindings {
+  const canSortColumn = Boolean(sort && column && column.sortable !== false);
   const sortReason = column
     ? t("contextMenu.sortingNotConnected", { column: column.label })
     : t("shell.choose.a.column.sorting.not.connected");
   return {
-    按此列升序: { reason: sortReason },
-    按此列降序: { reason: sortReason },
-    清除排序: { reason: t("shell.sorting.not.enabled") },
+    按此列升序: canSortColumn // i18n-exempt: inventory label
+      ? {
+          run: () => sort!.onSort(column!.id, "asc"),
+          checked: sort!.columnId === column!.id && sort!.direction === "asc",
+        }
+      : { reason: sortReason },
+    按此列降序: canSortColumn // i18n-exempt: inventory label
+      ? {
+          run: () => sort!.onSort(column!.id, "desc"),
+          checked: sort!.columnId === column!.id && sort!.direction === "desc",
+        }
+      : { reason: sortReason },
+    清除排序: sort // i18n-exempt: inventory label
+      ? sort.columnId
+        ? { run: sort.onClear }
+        : { reason: t("shell.sorting.not.enabled") }
+      : { reason: t("shell.sorting.not.enabled") },
     "显示列 › 各可选列": {
       children: columns.map((value) => ({
         id: `T08:column:${value.id}`,
@@ -41,12 +65,24 @@ export function TableHeader({
   className,
   columns,
   resize,
+  sort,
 }: {
   className: string;
   columns: MenuColumn[];
   resize?: ReturnType<typeof useColumnWidths>;
+  sort?: TableSortController;
 }) {
   const menu = useContextMenu();
+  const cycleSort = (column: MenuColumn) => {
+    if (!sort || column.sortable === false) return;
+    if (sort.columnId !== column.id) {
+      sort.onSort(column.id, "asc");
+    } else if (sort.direction === "asc") {
+      sort.onSort(column.id, "desc");
+    } else {
+      sort.onClear();
+    }
+  };
   return (
     <div
       className={`${className}${resize ? " resizable-columns" : ""}`}
@@ -54,31 +90,56 @@ export function TableHeader({
       style={resize?.style}
       tabIndex={0}
       {...menu("T08", () => ({
-        ...tableMenuBindings(columns),
+        ...tableMenuBindings(columns, undefined, sort),
         ...(resize ? { 重置列宽: { run: resize.reset } } : {}), // i18n-exempt: inventory label
       }))}
     >
-      {columns.map((column, index) => (
-        <span
-          key={column.id}
-          tabIndex={0}
-          {...menu(
-            "T08",
-            () => ({
-              ...tableMenuBindings(columns, column),
-              ...(resize ? { 重置列宽: { run: resize.reset } } : {}), // i18n-exempt: inventory label
-            }),
-            {
-              title: column.label,
-            },
-          )}
-        >
-          {column.label}
-          {resize && (
-            <ColumnResizer resize={resize} index={index} label={column.label} />
-          )}
-        </span>
-      ))}
+      {columns.map((column, index) => {
+        const activeDir =
+          sort?.columnId === column.id ? sort.direction : undefined;
+        const sortable = Boolean(sort && column.sortable !== false);
+        return (
+          <span
+            key={column.id}
+            tabIndex={0}
+            aria-sort={
+              activeDir === "asc"
+                ? "ascending"
+                : activeDir === "desc"
+                  ? "descending"
+                  : undefined
+            }
+            onClick={(event) => {
+              if (!sortable) return;
+              if (
+                (event.target as HTMLElement | null)?.closest(".column-resizer")
+              )
+                return;
+              cycleSort(column);
+            }}
+            {...menu(
+              "T08",
+              () => ({
+                ...tableMenuBindings(columns, column, sort),
+                ...(resize ? { 重置列宽: { run: resize.reset } } : {}), // i18n-exempt: inventory label
+              }),
+              {
+                title: column.label,
+              },
+            )}
+          >
+            {column.label}
+            {activeDir === "asc" ? " ▲" : activeDir === "desc" ? " ▼" : ""}
+            {resize && (
+              <ColumnResizer
+                resize={resize}
+                index={index}
+                label={column.label}
+              />
+            )}
+          </span>
+        );
+      })}
     </div>
   );
 }

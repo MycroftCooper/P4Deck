@@ -53,6 +53,11 @@ const FilePreviewPage = lazy(() =>
     default: m.FilePreviewPage,
   })),
 );
+const ManualMergeEditor = lazy(() =>
+  import("../features/files/components/ManualMergeEditor").then((m) => ({
+    default: m.ManualMergeEditor,
+  })),
+);
 const ReadOnlyPage = lazy(() =>
   import("../features/browsers/components/ReadOnlyPages").then((m) => ({
     default: m.ReadOnlyPage,
@@ -327,6 +332,23 @@ function Content({
           runtime={runtime}
           zh={zh}
         />
+      );
+    case "merge":
+      return (
+        <section className="workspaces-page file-review-page diff-page merge-page">
+          {target.target ? (
+            <ManualMergeEditor
+              key={`${connectionKey}:${target.target}`}
+              depotPath={target.target}
+              connectionKey={connectionKey}
+              zh={zh}
+            />
+          ) : (
+            <div className="workspace-empty" role="status">
+              {translate("docking.no.file.selected")}
+            </div>
+          )}
+        </section>
       );
     case "settings":
       return (

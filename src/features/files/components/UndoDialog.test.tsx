@@ -19,7 +19,7 @@ beforeEach(() => {
   setLocale("zh-CN");
 });
 
-it("does nothing on open or close and cancels a reviewed preview without execution", async () => {
+it("automatically previews on open and cancels without execution on close", async () => {
   const preview = vi.spyOn(backend, "previewUndo").mockResolvedValue(plan());
   const confirm = vi.spyOn(backend, "confirmUndo");
   const dismiss = vi.fn();
@@ -31,15 +31,13 @@ it("does nothing on open or close and cancels a reviewed preview without executi
       onRefresh={vi.fn()}
     />,
   );
-  expect(preview).not.toHaveBeenCalled();
-  expect(confirm).not.toHaveBeenCalled();
-  await act(async () => dialogButton("预览").click());
   expect(preview).toHaveBeenCalledWith(target);
+  expect(confirm).not.toHaveBeenCalled();
   await act(async () => dialogButton("关闭").click());
   expect(dismiss).toHaveBeenCalledOnce();
   expect(confirm).not.toHaveBeenCalled();
 });
-it("confirms exactly the previewed single revision, with no range or CL execution target", async () => {
+it("confirms the automatically previewed single revision in one click", async () => {
   vi.spyOn(backend, "previewUndo").mockResolvedValue(plan());
   const confirm = vi.spyOn(backend, "confirmUndo").mockResolvedValue({
     operationId: "undo-1",
@@ -56,8 +54,6 @@ it("confirms exactly the previewed single revision, with no range or CL executio
       onRefresh={refresh}
     />,
   );
-  expect(dialogButton("Confirm Undo")).toBeUndefined();
-  await act(async () => dialogButton("Preview").click());
   expect(confirm).not.toHaveBeenCalled();
   await act(async () => dialogButton("Confirm Undo").click());
   expect(confirm).toHaveBeenCalledExactlyOnceWith({
@@ -70,7 +66,7 @@ it("confirms exactly the previewed single revision, with no range or CL executio
   expect(refresh).toHaveBeenCalledOnce();
   expect(dialogButton("Confirm Undo")).toBeUndefined();
 });
-it("rejects a mismatched preview and never enables confirmation", async () => {
+it("rejects a mismatched preview and keeps confirmation disabled", async () => {
   vi.spyOn(backend, "previewUndo").mockResolvedValue({
     ...plan(),
     target: { ...target, revision: 42 },
@@ -84,8 +80,7 @@ it("rejects a mismatched preview and never enables confirmation", async () => {
       onRefresh={vi.fn()}
     />,
   );
-  await act(async () => dialogButton("Preview").click());
   expect(document.body.textContent).toContain("Preview target differs");
-  expect(dialogButton("Confirm Undo")).toBeUndefined();
+  expect(dialogButton("Confirm Undo").disabled).toBe(true);
   expect(confirm).not.toHaveBeenCalled();
 });

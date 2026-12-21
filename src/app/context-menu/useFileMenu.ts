@@ -157,6 +157,13 @@ export function useFileMenu() {
             ? undefined
             : translate("contextMenu.noDirectoryPath"),
         );
+      for (const label of ["在此目录打开命令行", "在工作区根打开命令行"])
+        bindings[label] = action(
+          () => env.openTerminalAt?.(node.absolutePath || node.depotPath || ""),
+          node.absolutePath || node.depotPath
+            ? undefined
+            : translate("contextMenu.noDirectoryPath"),
+        );
       const merged = { ...bindings, ...options.bindings };
       // Unresolved files resolve normally; already resolved (not yet submitted)
       // files re-resolve with `p4 resolve -f`. Only a truly clean selection

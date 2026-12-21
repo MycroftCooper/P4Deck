@@ -24,6 +24,7 @@ import type {
   WorkspaceNode,
 } from "../../../shared/contracts";
 import { Dialog, DialogNotice } from "../../../app/dialogs/Dialog";
+import { ManualMergeEditor } from "./ManualMergeEditor";
 import { requestDesktopAttention } from "../../../app/notifications/notifications";
 import { publishWorkflowResult } from "../../changelists/workflowRefresh";
 import { useTokenExpiry } from "../../../shared/confirmation";
@@ -157,6 +158,7 @@ export function ResolveDialog({
   demo = false,
   zh,
   onDismiss,
+  onOpenMergeWindow,
   check = (value) => backend.preflightResolve(value),
   execute = (value) => backend.confirmResolve(value),
   resolveStats = (request) => backend.resolveStats(request),
@@ -167,6 +169,7 @@ export function ResolveDialog({
   demo?: boolean;
   zh: boolean;
   onDismiss(): void;
+  onOpenMergeWindow?(depotPath: string): void;
   check?(request: ResolvePreflightRequest): Promise<ResolvePreflight>;
   execute?(
     confirmation: ResolveConfirmation,
@@ -199,6 +202,7 @@ export function ResolveDialog({
   const [message, setMessage] = useState("");
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [externalBusy, setExternalBusy] = useState(false);
+  const [inAppMergePath, setInAppMergePath] = useState<string>();
   const [statsByKey, setStatsByKey] = useState<
     Record<string, ResolveStats | null>
   >({});
@@ -722,6 +726,7 @@ export function ResolveDialog({
 
   const select = (next: number) => {
     setIndex(next);
+    setInAppMergePath(undefined);
 
     setMessage("");
   };
@@ -1034,7 +1039,23 @@ export function ResolveDialog({
             </div>
           </aside>
           <div className="resolve-preview">
-            {current ? (
+            {current && inAppMergePath === current.depotPath ? (
+              <ManualMergeEditor
+                depotPath={current.depotPath}
+                connectionKey={connectionKey}
+                zh={zh}
+                onBack={() => setInAppMergePath(undefined)}
+                onFinished={(resolved) => {
+                  setInAppMergePath(undefined);
+                  setResult(resolved);
+                  setMessage(resolved.message);
+                  void inspect({
+                    previousIndex: index,
+                    resolvedPath: current.depotPath,
+                  });
+                }}
+              />
+            ) : current ? (
               <>
                 <header className="resolve-preview-head">
                   <h3>
@@ -1180,15 +1201,31 @@ export function ResolveDialog({
                     <strong>{t("files.manual.merge")}</strong>
                     <p>{t("files.inspect.each.location")}</p>
                   </div>
-                  <button
-                    className="secondary"
-                    disabled={!canManual || externalBusy}
-                    onClick={() => void openP4Merge()}
-                  >
-                    {externalBusy
-                      ? t("files.opening.p4merge")
-                      : t("files.open.p4merge")}
-                  </button>
+                  <div className="resolve-action-buttons">
+                    <button
+                      className="primary"
+                      disabled={!canManual || externalBusy}
+                      onClick={() => {
+                        if (onOpenMergeWindow) {
+                          onOpenMergeWindow(current.depotPath);
+                          onDismiss();
+                        } else {
+                          setInAppMergePath(current.depotPath);
+                        }
+                      }}
+                    >
+                      {t("files.open.in.app.merge")}
+                    </button>
+                    <button
+                      className="secondary"
+                      disabled={!canManual || externalBusy}
+                      onClick={() => void openP4Merge()}
+                    >
+                      {externalBusy
+                        ? t("files.opening.p4merge")
+                        : t("files.open.p4merge")}
+                    </button>
+                  </div>
                 </div>
               </>
             ) : (

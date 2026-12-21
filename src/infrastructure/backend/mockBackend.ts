@@ -3295,11 +3295,7 @@ export const mockBackend: Backend = {
       throw new Error(
         "Shelf, resolve, lock and unlock must use dedicated preflight and confirmation APIs",
       );
-    if (
-      ["getLatest", "getRevision", "removeFromWorkspace"].includes(
-        request.action,
-      )
-    )
+    if (["getLatest", "getRevision"].includes(request.action))
       throw new Error("Sync must use previewSync and confirmSync");
     const operationId = request.operationId ?? crypto.randomUUID();
     const event = (

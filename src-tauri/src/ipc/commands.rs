@@ -313,6 +313,7 @@ fn panel_window_kind(page: &str) -> Result<&str, String> {
         "terminal",
         "p4log",
         "diff",
+        "merge",
         "shelf",
         "revgraph",
         "settings",

@@ -23,6 +23,8 @@ export type CommandId =
   | "delete"
   | "revert"
   | "revertUnchanged"
+  | "reconcile"
+  | "removeFromWorkspace"
   | "diff"
   | "history"
   | "revgraph"
@@ -270,10 +272,18 @@ export function commandReason(
     if (!node.absolutePath && !node.depotPath)
       return tFor(zh ? "zh-CN" : "en-US", "shell.folder.path.is.not.known.yet");
     if (
-      ["getLatest", "getRevision", "checkout", "delete", "revert"].includes(id)
+      [
+        "getLatest",
+        "getRevision",
+        "checkout",
+        "delete",
+        "revert",
+        "revertUnchanged",
+        "removeFromWorkspace",
+      ].includes(id)
     )
       return undefined;
-    if (id === "add")
+    if (id === "add" || id === "reconcile")
       return local
         ? undefined
         : tFor(
@@ -289,6 +299,10 @@ export function commandReason(
     return local
       ? undefined
       : tFor(zh ? "zh-CN" : "en-US", "shell.preview.needs.a.local.file.get");
+  if (id === "reconcile")
+    return node.absolutePath
+      ? undefined
+      : tFor(zh ? "zh-CN" : "en-US", "shell.target.the.workspace");
   const allowed: Record<string, string[]> = {
     moveFiles: ["openedEdit", "openedAdd", "openedDelete", "conflicted"],
     shelve: ["openedEdit", "openedAdd", "openedDelete", "conflicted"],
@@ -302,6 +316,7 @@ export function commandReason(
     ],
     getLatest: ["controlled", "outOfDate", "missing", "openedEdit"],
     getRevision: ["controlled", "outOfDate", "missing", "openedEdit"],
+    removeFromWorkspace: ["controlled", "outOfDate", "missing"],
     // Local edits without checkout can still be checked out, compared, browsed.
     checkout: ["controlled", "outOfDate", "modified"],
     add: ["untracked"],

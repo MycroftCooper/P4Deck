@@ -61,6 +61,8 @@ export const commandActions = {
   delete: current("delete"),
   revert: current("revert"),
   revertUnchanged: current("revertUnchanged"),
+  reconcile: current("reconcile"),
+  removeFromWorkspace: current("remove-workspace"),
   diff: read,
   history: read,
   revgraph: read,

@@ -38,6 +38,7 @@ export function UndoDialog({
   const inFlight = useRef(false);
   useEffect(() => {
     mounted.current = true;
+    void run(false);
     return () => {
       mounted.current = false;
     };
@@ -161,13 +162,17 @@ export function UndoDialog({
           <button disabled={busy} onClick={onDismiss}>
             {tFor(zh ? "zh-CN" : "en-US", "files.close")}
           </button>
-          {!finished && (
-            <button disabled={busy} onClick={() => void run(false)}>
-              {tFor(zh ? "zh-CN" : "en-US", "files.preview")}
+          {!finished && !plan && !busy && message && (
+            <button onClick={() => void run(false)}>
+              {tFor(zh ? "zh-CN" : "en-US", "files.retry")}
             </button>
           )}
-          {plan && !finished && (
-            <button disabled={busy} onClick={() => void run(true)}>
+          {!finished && (
+            <button
+              className="danger"
+              disabled={busy || !plan}
+              onClick={() => void run(true)}
+            >
               {tFor(zh ? "zh-CN" : "en-US", "files.confirm.undo")}
             </button>
           )}

@@ -1,5 +1,7 @@
 import { useEffect, useMemo } from "react";
 import type { QueryKey } from "@tanstack/react-query";
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { backend } from "../../infrastructure/backend";
 import type {
   PendingChange,
@@ -209,7 +211,28 @@ export function usePendingCacheSync(
     window.addEventListener("p4deck:view-activated", activated);
     window.addEventListener("p4deck:pending-mutation", mutation);
     window.addEventListener("p4deck:workflow-result", workflow);
+    let unlistenWorkflow: (() => void) | undefined;
+    let disposed = false;
+    if (isTauri()) {
+      void listen<WorkflowRefreshDetail>(
+        "p4deck:workflow-result",
+        ({ payload }) => {
+          if (payload?.connectionKey === connectionKey) {
+            refresh(
+              new CustomEvent("p4deck:workflow-result", { detail: payload }),
+            );
+          }
+        },
+      )
+        .then((fn) => {
+          if (disposed) fn();
+          else unlistenWorkflow = fn;
+        })
+        .catch(() => undefined);
+    }
     return () => {
+      disposed = true;
+      unlistenWorkflow?.();
       window.removeEventListener("p4deck:pending-refresh", refresh);
       window.removeEventListener("p4deck:view-activated", activated);
       window.removeEventListener("p4deck:pending-mutation", mutation);

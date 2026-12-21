@@ -18,8 +18,17 @@ vi.mock("../../changelists/workflowRefresh", () => ({
   publishWorkflowResult: vi.fn(async () => undefined),
 }));
 vi.mock("./ManualMergeEditor", () => ({
-  ManualMergeEditor: ({ depotPath }: { depotPath: string }) => (
-    <div data-testid="manual-editor">{depotPath}</div>
+  ManualMergeEditor: ({
+    depotPath,
+    onBack,
+  }: {
+    depotPath: string;
+    onBack?(): void;
+  }) => (
+    <div data-testid="manual-editor">
+      <span>{depotPath}</span>
+      {onBack && <button onClick={onBack}>← 返回冲突概览</button>}
+    </div>
   ),
 }));
 
@@ -399,6 +408,27 @@ it("opens P4Merge directly instead of the in-app editor", async () => {
   await flush();
   expect(open).toHaveBeenCalledOnce();
   expect(document.body.textContent).toContain("P4Merge is not installed");
+});
+
+it("opens the in-app UGit-style merge editor and returns to the resolve summary", async () => {
+  const onOpenMergeWindow = vi.fn();
+  const onDismiss = vi.fn();
+  await harness.render(
+    <ResolveDialog
+      nodes={nodes}
+      source={null}
+      connectionKey="connection-a"
+      zh
+      onDismiss={onDismiss}
+      onOpenMergeWindow={onOpenMergeWindow}
+      check={async () => preflight([conflict("a")])}
+    />,
+  );
+  await flush();
+  await act(async () => action("打开内置合并器").click());
+  await flush();
+  expect(onOpenMergeWindow).toHaveBeenCalledWith("//depot/a");
+  expect(onDismiss).toHaveBeenCalledOnce();
 });
 
 it("has no footer action buttons or discarded-plan state", async () => {

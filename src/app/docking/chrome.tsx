@@ -75,12 +75,15 @@ export function FixedPageHeader({
   );
 }
 function Page(props: IDockviewPanelProps<PanelTarget>) {
-  const [visited, setVisited] = useState(false);
+  const [visited, setVisited] = useState(
+    () => !!props.api.isVisible || !!props.api.isActive,
+  );
   const [active, setActive] = useState(!!props.api.isActive);
   useEffect(() => {
-    const subscription = props.api.onDidActiveChange?.(() =>
-      setActive(!!props.api.isActive),
-    );
+    const subscription = props.api.onDidActiveChange?.(() => {
+      setActive(!!props.api.isActive);
+      if (props.api.isActive) setVisited(true);
+    });
     return () => subscription?.dispose();
   }, [props.api]);
   const [headerActions, setHeaderActions] = useState<HTMLElement | null>(null);
@@ -89,10 +92,14 @@ function Page(props: IDockviewPanelProps<PanelTarget>) {
     let frame = 0;
     const reveal = () => {
       cancelAnimationFrame(frame);
+      if (props.api.isVisible || props.api.isActive) {
+        setVisited(true);
+        return;
+      }
       // Layout restoration briefly activates intermediate panels. Wait until
       // Dockview has selected the actual visible panel before mounting content.
       frame = requestAnimationFrame(() => {
-        if (props.api.isVisible) setVisited(true);
+        if (props.api.isVisible || props.api.isActive) setVisited(true);
       });
     };
     reveal();

@@ -73,7 +73,6 @@ export function SubmitDialog(props: Props) {
   const [submitResult, setSubmitResult] = useState<SubmitResult>();
   const [lifecycle, setLifecycle] = useState<SubmitLifecycle>();
   const [message, setMessage] = useState("");
-  const [acknowledged, setAcknowledged] = useState(false);
   const session = useOperationSession();
   // The dispatch claim is tracked without re-rendering the review surface:
   // `phase` already drives the visible busy state, and an extra render here
@@ -95,7 +94,6 @@ export function SubmitDialog(props: Props) {
       running.current = false;
       guard.settle();
       setPhase("stale");
-      setAcknowledged(false);
     }
   }, [origin.connectionKey, props.connectionKey, session]);
   useEffect(() => {
@@ -124,13 +122,23 @@ export function SubmitDialog(props: Props) {
       session.abandon(lease);
     };
   }, [origin, session]);
+  useEffect(() => {
+    if (
+      phase === "unchecked" &&
+      props.check &&
+      !running.current &&
+      !staleConnection &&
+      origin.id > 0
+    ) {
+      void inspect();
+    }
+  }, [phase, props.check, staleConnection, origin.id]);
   useTokenExpiry(phase === "ready" ? check?.expiresAt : undefined, () => {
     // Expiry is an outcome of the shared guard: settle with the expired
     // reason so the reviewed token is dropped, never merely hidden.
     guard.settle({ blocks: ["expired"] });
     setCheck(undefined);
     setPhase("stale");
-    setAcknowledged(false);
   });
   async function inspect() {
     if (
@@ -147,7 +155,6 @@ export function SubmitDialog(props: Props) {
     setCheck(undefined);
     setSubmitResult(undefined);
     setLifecycle(undefined);
-    setAcknowledged(false);
     try {
       const result = await props.check(origin.id);
       if (!session.isCurrent(lease)) return;
@@ -219,9 +226,8 @@ export function SubmitDialog(props: Props) {
       return;
     // One gate for double-click, live token, expiry, acknowledgement and
     // connection drift; nothing below may dispatch without it.
-    if (!guard.begin({ missingAcknowledgement: !acknowledged })) {
-      if (!guard.checked({ missingAcknowledgement: !acknowledged }))
-        setPhase("stale");
+    if (!guard.begin()) {
+      if (!guard.checked()) setPhase("stale");
       return;
     }
     running.current = true;
@@ -272,7 +278,6 @@ export function SubmitDialog(props: Props) {
           kind: "failure",
         });
         setCheck(undefined);
-        setAcknowledged(false);
       }
       // The token was spent by this dispatch; only the host result is
       // authoritative from here on.
@@ -283,7 +288,6 @@ export function SubmitDialog(props: Props) {
         setMessage(String(error));
         setPhase("failed");
         setCheck(undefined);
-        setAcknowledged(false);
       }
     } finally {
       session.finish(lease);
@@ -310,7 +314,7 @@ export function SubmitDialog(props: Props) {
       onRequestClose={onDismiss}
       footer={
         <>
-          <button disabled={busy} onClick={onDismiss}>
+          <button disabled={phase === "submitting"} onClick={onDismiss}>
             {t("pending.close")}
           </button>
           {phase === "submitting" && (
@@ -318,27 +322,23 @@ export function SubmitDialog(props: Props) {
               {t("pending.cancel.operation")}
             </button>
           )}
-          <button
-            disabled={
-              !props.check ||
-              busy ||
-              staleConnection ||
-              origin.id <= 0 ||
-              phase === "summary" ||
-              phase === "submitted"
-            }
-            onClick={() => void inspect()}
-          >
-            {t("pending.run.preflight.2")}
-          </button>
+          {(phase === "blocked" || phase === "stale" || phase === "failed") && (
+            <button
+              disabled={
+                !props.check || busy || staleConnection || origin.id <= 0
+              }
+              onClick={() => void inspect()}
+            >
+              {t("pending.run.preflight.2")}
+            </button>
+          )}
           <button
             className="primary"
             disabled={
               !props.submit ||
               phase !== "ready" ||
               staleConnection ||
-              !acknowledged ||
-              !guard.checked({ missingAcknowledgement: !acknowledged })
+              !guard.checked()
             }
             onClick={() => void confirm()}
           >
@@ -455,16 +455,6 @@ export function SubmitDialog(props: Props) {
             ? ` · ${t("pending.log")} ${submitResult.logReference}`
             : ""}
         </p>
-      )}
-      {phase === "ready" && !staleConnection && (
-        <label className="workflow-checkbox">
-          <input
-            type="checkbox"
-            checked={acknowledged}
-            onChange={(event) => setAcknowledged(event.target.checked)}
-          />
-          {t("pending.confirm.the.entire.cl.and.acknowledge")}
-        </label>
       )}
     </Dialog>
   );

@@ -48,7 +48,17 @@ export function ToolPanel({
   const [events, setEvents] = useState<OperationEvent[]>([]);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
+  const [cwdOverride, setCwdOverride] = useState<string | undefined>(
+    () => storage.getItem("p4deck.terminal.cwd") || undefined,
+  );
   const generation = useRef(0);
+
+  useEffect(() => {
+    const syncCwd = () =>
+      setCwdOverride(storage.getItem("p4deck.terminal.cwd") || undefined);
+    window.addEventListener("p4deck:terminal-cwd", syncCwd);
+    return () => window.removeEventListener("p4deck:terminal-cwd", syncCwd);
+  }, []);
 
   useEffect(() => {
     if (operationFilter) storage.setItem(filterKey, operationFilter);
@@ -60,6 +70,8 @@ export function ToolPanel({
 
   useEffect(() => {
     generation.current += 1;
+    storage.removeItem("p4deck.terminal.cwd");
+    setCwdOverride(undefined);
     setEvents([]);
     setError("");
     setRefreshKey((value) => value + 1);
@@ -80,6 +92,11 @@ export function ToolPanel({
     };
   }, []);
 
+  const effectiveContext =
+    cwdOverride && !cwdOverride.startsWith("//")
+      ? { ...context, cwd: cwdOverride }
+      : context;
+
   const run = useCallback(
     async (input: string, operationId: string): Promise<OperationResult> => {
       const requestGeneration = generation.current;
@@ -90,7 +107,7 @@ export function ToolPanel({
         source: "terminal",
         command: args.shift() ?? "help",
         args,
-        context,
+        context: effectiveContext,
         outputMode: "text",
         timeoutMs: 120_000,
       });
@@ -101,7 +118,7 @@ export function ToolPanel({
       setRefreshKey((value) => value + 1);
       return result;
     },
-    [context],
+    [effectiveContext],
   );
 
   return (
@@ -123,7 +140,7 @@ export function ToolPanel({
         operationFilter={operationFilter}
         journalOperation={journalOperation}
         unread={0}
-        context={context}
+        context={effectiveContext}
         operationEvents={events}
         onOpenChange={() => undefined}
         onActiveChange={(tab, operationId) => {

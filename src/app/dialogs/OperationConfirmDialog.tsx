@@ -6,7 +6,14 @@ import { Dialog, DialogNotice } from "./Dialog";
 import { TargetList } from "./TargetList";
 
 export interface OperationConfirmation {
-  operation: "getLatest" | "checkout" | "add" | "delete" | "revert";
+  operation:
+    | "getLatest"
+    | "checkout"
+    | "add"
+    | "delete"
+    | "revert"
+    | "reconcile"
+    | "removeFromWorkspace";
   nodes: WorkspaceNode[];
   scopeLabel?: string;
   source: HTMLElement | null;
@@ -25,16 +32,18 @@ export function OperationConfirmDialog({
     nodes: compactTargets(request.nodes).map((node) => ({ ...node })),
     count: request.nodes.length,
   }));
-  const [ack, setAck] = useState(false);
-  const needsAcknowledgement = snapshot.operation !== "revert";
   const names = {
     getLatest: t("dialogs.get.latest"),
     checkout: t("dialogs.check.out"),
     add: t("dialogs.add.to.p4"),
     delete: t("dialogs.mark.for.delete"),
     revert: t("dialogs.revert"),
+    reconcile: t("dialogs.reconcile"),
+    removeFromWorkspace: t("dialogs.remove.from.workspace"),
   };
-  const danger = ["delete", "revert"].includes(snapshot.operation);
+  const danger = ["delete", "revert", "removeFromWorkspace"].includes(
+    snapshot.operation,
+  );
   const folders = snapshot.nodes.filter(
     (node) => node.kind === "directory",
   ).length;
@@ -57,7 +66,7 @@ export function OperationConfirmDialog({
           </button>
           <button
             className={danger ? "danger" : "primary"}
-            disabled={!snapshot.nodes.length || (needsAcknowledgement && !ack)}
+            disabled={!snapshot.nodes.length}
             onClick={() => onClose(true)}
           >
             {t("dialogs.confirm.operation")}
@@ -93,21 +102,6 @@ export function OperationConfirmDialog({
         )}
         label={t("dialogs.full.target.scope")}
       />
-      {needsAcknowledgement && (
-        <DialogNotice>
-          {t("shell.execution.can.partially.succeed.cancellation.requests")}
-        </DialogNotice>
-      )}
-      {needsAcknowledgement && (
-        <label className="workflow-checkbox">
-          <input
-            type="checkbox"
-            checked={ack}
-            onChange={(event) => setAck(event.target.checked)}
-          />
-          {t("shell.i.the.scope")}
-        </label>
-      )}
     </Dialog>
   );
 }

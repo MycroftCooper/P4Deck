@@ -42,6 +42,7 @@ describe("workspace panels", () => {
     for (const page of [
       "history",
       "diff",
+      "merge",
       "shelf",
       "revgraph",
       "preview",

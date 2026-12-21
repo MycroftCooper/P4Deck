@@ -7469,17 +7469,16 @@ mod tests {
 
         let target_change =
             create_numbered_change(changelists, &target_context, "BE-004b target resolve").await?;
-        checked_run(
-            runner,
-            &target_context,
-            "edit",
-            vec!["-c".into(), target_change.to_string(), B.into()],
-            None,
-            OutputMode::Text,
-        )
-        .await?;
         let target_b = target_root.join("p4deck-workflow-e2e").join("b.txt");
-        std::fs::write(&target_b, b"target workspace divergent b\n")
+        let target_b_perms = std::fs::metadata(&target_b)
+            .map_err(|error| error.to_string())?
+            .permissions();
+        std::fs::set_permissions(
+            &target_b,
+            crate::app::manual_merge::writable_permissions(&target_b_perms),
+        )
+        .map_err(|error| error.to_string())?;
+        std::fs::write(&target_b, b"target workspace divergent unopened b\n")
             .map_err(|error| error.to_string())?;
         let local_overlap = workflows
             .preflight_unshelve(
@@ -7498,13 +7497,13 @@ mod tests {
                     .blockers
                     .iter()
                     .any(|item| item.code == WorkflowIssueCode::LocalModification),
-            format!("local overwrite risk was not blocked: {local_overlap:?}"),
+            format!("unopened local overwrite risk was not blocked: {local_overlap:?}"),
         )?;
         checked_run(
             runner,
             &target_context,
-            "revert",
-            vec![B.into()],
+            "sync",
+            vec!["-f".into(), B.into()],
             None,
             OutputMode::Text,
         )
@@ -7518,6 +7517,8 @@ mod tests {
             OutputMode::Text,
         )
         .await?;
+        std::fs::write(&target_b, b"target workspace divergent b\n")
+            .map_err(|error| error.to_string())?;
         let to_numbered = workflows
             .preflight_unshelve(
                 UnshelvePreflightRequest {
@@ -7916,6 +7917,7 @@ mod tests {
                 ManualMergeOpenRequest {
                     depot_path: main.clone(),
                     operation_id: Some("manual-merge-e2e-open".into()),
+                    whitespace_mode: None,
                 },
                 None,
             )
@@ -7971,6 +7973,7 @@ mod tests {
                 ManualMergeOpenRequest {
                     depot_path: main.clone(),
                     operation_id: Some("manual-merge-e2e-reopen".into()),
+                    whitespace_mode: None,
                 },
                 None,
             )

@@ -308,6 +308,21 @@ export function FilePreviewPage({
             ),
             适应窗口: action(() => setZoom(null)),
             原始尺寸: action(() => setZoom(1)),
+            "图片另存为…": action(
+              () => {
+                if (data?.kind !== "image" || !data.content) return;
+                const link = document.createElement("a");
+                link.href = data.content;
+                link.download =
+                  target.split(/[\\/]/).pop() || "preview-image.png";
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+              },
+              data?.kind === "image" && data.content
+                ? undefined
+                : t("browse.preview.unavailable"),
+            ),
           }),
         )}
       >

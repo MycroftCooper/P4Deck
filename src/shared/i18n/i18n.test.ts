@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   catalogEn,
@@ -55,6 +57,33 @@ describe("i18n catalogs", () => {
       // Numbering must be dense from 1 so call sites cannot silently skip one.
       expect(zhNums, key).toEqual(zhNums.map((_, i) => i + 1));
     }
+  });
+
+  it("never calls a parameterized catalog key without arguments in production source", () => {
+    const parameterized = new Set<string>();
+    for (const [key, value] of Object.entries(catalogZh)) {
+      if (/\{(\w+)[,}]/.test(value)) parameterized.add(key);
+    }
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(p, out);
+        else if (/\.(ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name))
+          out.push(p);
+      }
+      return out;
+    };
+    const missingArgs: string[] = [];
+    for (const file of walk(path.resolve(process.cwd(), "src"))) {
+      const src = fs.readFileSync(file, "utf8");
+      for (const m of src.matchAll(/\b(?:t|translate)\(\s*"([^"]+)"\s*\)/g)) {
+        if (parameterized.has(m[1])) missingArgs.push(`${file}: ${m[1]}`);
+      }
+      for (const m of src.matchAll(/\btFor\(\s*[^,]+\s*,\s*"([^"]+)"\s*\)/g)) {
+        if (parameterized.has(m[1])) missingArgs.push(`${file}: ${m[1]}`);
+      }
+    }
+    expect(missingArgs).toEqual([]);
   });
 });
 

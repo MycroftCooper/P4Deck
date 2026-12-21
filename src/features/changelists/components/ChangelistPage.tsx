@@ -1,4 +1,4 @@
-import { t as translate } from "../../../shared/i18n";
+import { t as translate, tFor } from "../../../shared/i18n";
 import { DescriptionTraceDialog } from "./DescriptionTraceDialog";
 import { submittedDescriptionParts } from "../submittedTags";
 import { useColumnWidths } from "../../../app/context-menu/useColumnWidths";
@@ -9,6 +9,7 @@ import { useCommandFocus } from "../../../app/shell/CommandContext";
 import {
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -25,6 +26,7 @@ import type { messages } from "../../../shared/i18n";
 
 import { useContextMenu } from "../../../app/context-menu/ContextMenu";
 import { TableHeader } from "../../../app/context-menu/TableHeader";
+import { useTableSort } from "../../../app/context-menu/useTableSort";
 import { action, copy } from "../../../app/context-menu/bindings";
 import { useRecordSelection } from "../../../app/context-menu/useRecordSelection";
 import { useMenuEnvironment } from "../../../app/context-menu/environment";
@@ -57,7 +59,7 @@ interface Props {
 }
 
 export function ChangelistPage(props: Props) {
-  const { t, changes } = props;
+  const { t } = props;
   const columns = useColumnWidths(
     [110, 100, 360, 120, 200, 150],
     [80, 80, 180, 80, 120, 110],
@@ -102,6 +104,28 @@ export function ChangelistPage(props: Props) {
       return { scope: props.expansionScope, ids };
     });
 
+  const clComparators = useMemo(
+    () => ({
+      change: (a: ChangelistSummary, b: ChangelistSummary) => a.id - b.id,
+      submissionKind: (a: ChangelistSummary, b: ChangelistSummary) =>
+        classifySubmission(a.description).kind.localeCompare(
+          classifySubmission(b.description).kind,
+        ),
+      description: (a: ChangelistSummary, b: ChangelistSummary) =>
+        a.description.localeCompare(b.description),
+      user: (a: ChangelistSummary, b: ChangelistSummary) =>
+        a.user.localeCompare(b.user),
+      workspace: (a: ChangelistSummary, b: ChangelistSummary) =>
+        a.client.localeCompare(b.client),
+      time: (a: ChangelistSummary, b: ChangelistSummary) =>
+        a.time.localeCompare(b.time),
+    }),
+    [],
+  );
+  const { sortedRows: changes, sort: clSort } = useTableSort(
+    props.changes,
+    clComparators,
+  );
   const selection = useRecordSelection(
     changes,
     (change) => String(change.id),
@@ -275,6 +299,7 @@ export function ChangelistPage(props: Props) {
             <TableHeader
               className="cl-table-head"
               resize={columns}
+              sort={clSort}
               columns={[
                 { id: "change", label: "CL" },
                 {
@@ -430,7 +455,13 @@ export function ChangelistPage(props: Props) {
                     <button
                       className="secondary submitted-expand"
                       aria-expanded={expanded.has(change.id)}
-                      aria-label={`${env.preferences.zh ? (expanded.has(change.id) ? "收起文件" : "展开文件") : expanded.has(change.id) ? "Collapse files" : "Expand files"} · CL ${change.id}`}
+                      aria-label={tFor(
+                        env.preferences.zh ? "zh-CN" : "en-US",
+                        expanded.has(change.id)
+                          ? "pending.collapse.files.cl"
+                          : "pending.expand.files.cl",
+                        { p1: change.id },
+                      )}
                       title={translate("pending.expand.collapse.changed.files")}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -472,9 +503,15 @@ export function ChangelistPage(props: Props) {
               </span>
             ) : null}
             <span className="submitted-query-stats" role="status">
-              {env.preferences.zh
-                ? `${props.stats.pageCount} 页 · 扫描 ${props.stats.scannedCount.toLocaleString()} · 匹配 ${props.stats.matchedCount.toLocaleString()}`
-                : `${props.stats.pageCount} pages · ${props.stats.scannedCount.toLocaleString()} scanned · ${props.stats.matchedCount.toLocaleString()} matched`}
+              {tFor(
+                env.preferences.zh ? "zh-CN" : "en-US",
+                "pending.submitted.query.stats",
+                {
+                  p1: props.stats.pageCount,
+                  p2: props.stats.scannedCount.toLocaleString(),
+                  p3: props.stats.matchedCount.toLocaleString(),
+                },
+              )}
             </span>
             {props.truncated ? (
               <strong className="submitted-truncated" role="alert">

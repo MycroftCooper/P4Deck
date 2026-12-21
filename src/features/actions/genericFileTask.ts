@@ -34,6 +34,7 @@ export const genericP4Actions = [
   "delete",
   "changeFiletype",
   "reconcile",
+  "removeFromWorkspace",
   "integrate",
   "copy",
   "branch",

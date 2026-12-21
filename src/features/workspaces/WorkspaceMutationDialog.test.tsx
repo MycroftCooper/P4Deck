@@ -184,7 +184,7 @@ const preview = {
   expiresAt: Date.now() + 60_000,
 };
 
-it("requires the dangerous-delete acknowledgement, then shows only the readback authority", async () => {
+it("confirms workspace delete in one click, interpolates the title, and shows only the readback authority", async () => {
   backend.preflightWorkspaceMutation.mockResolvedValue(preview);
   const confirm = backend.confirmWorkspaceMutation.mockResolvedValue({
     outcome: "succeeded",
@@ -196,19 +196,8 @@ it("requires the dangerous-delete acknowledgement, then shows only the readback 
     observedExists: false,
   });
   const ctx = await renderMutation("delete");
-  await act(async () => {
-    button("Review").click();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-
-  expect(document.body.textContent).not.toContain(
-    "Verified by server readback",
-  );
-  expect(button("Confirm").disabled).toBe(true);
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-  );
+  expect(document.body.textContent).toContain("Delete workspace 'mock-other'");
+  expect(document.body.textContent).not.toContain("{p1}");
   expect(button("Confirm").disabled).toBe(false);
   await act(async () => {
     button("Confirm").click();
@@ -238,14 +227,6 @@ it("keeps an unknown mutation uncertain, looks up the SAME id once and refreshes
   const lookup = vi.fn(async () => ({ kind: "notFound" as const }));
   const ctx = await renderMutation("delete", { lookup });
   await act(async () => {
-    button("Review").click();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-  );
-  await act(async () => {
     button("Confirm").click();
     await Promise.resolve();
     await Promise.resolve();
@@ -274,14 +255,6 @@ it("turns a transport failure into uncertainty and looks up the same operation i
   const lookup = vi.fn(async () => ({ kind: "notFound" as const }));
   const ctx = await renderMutation("delete", { lookup });
   await act(async () => {
-    button("Review").click();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-  );
-  await act(async () => {
     button("Confirm").click();
     await Promise.resolve();
     await Promise.resolve();
@@ -302,14 +275,6 @@ it("refuses to dispatch when the dispatching generation no longer matches", asyn
   const ctx = await renderMutation("delete", {
     connection: async () => ({ ...connectionSnapshot, generation: "2" }),
   });
-  await act(async () => {
-    button("Review").click();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
-  );
   await act(async () => {
     button("Confirm").click();
     await Promise.resolve();

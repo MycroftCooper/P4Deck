@@ -28,3 +28,27 @@ export function pendingFilePath(file: PendingFile, context: P4Context): string {
   }
   return file.depotPath;
 }
+
+/**
+ * Synchronously derives the local filesystem path for an opened/shelved file when
+ * `file.clientPath` is already a filesystem path or a `//<client>/...` path mapped
+ * under `context.cwd`. Returns `""` when unknown so no fake path is invented.
+ */
+export function pendingLocalPath(
+  file: PendingFile,
+  context: P4Context,
+): string {
+  const raw = plainLocalPath(file.clientPath ?? "").trim();
+  if (!raw) return "";
+  if (!raw.startsWith("//")) return raw;
+  const root = plainLocalPath(context.cwd ?? "").trim();
+  const client = context.client.trim();
+  const clientPrefix = `//${client}/`;
+  if (!root || !client || !raw.startsWith(clientPrefix)) return "";
+  const relative = raw.slice(clientPrefix.length);
+  if (!relative) return "";
+  const sep = root.includes("\\") ? "\\" : "/";
+  const cleanRoot = root.replace(/[\\/]+$/, "");
+  const cleanRel = relative.replace(/[\\/]+/g, sep);
+  return `${cleanRoot}${sep}${cleanRel}`;
+}
