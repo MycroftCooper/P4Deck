@@ -182,7 +182,12 @@ it.each([false, true])(
   async (zh) => {
     await mountShelf(zh);
     const header = host.querySelector(".pending-shelf-heading")!;
-    expect(header.textContent).toContain(zh ? "已搁置文件" : "Shelved Files");
+    expect(header.textContent).toContain(
+      zh ? "已搁置文件 (2)" : "Shelved Files (2)",
+    );
+    expect(
+      host.querySelector('[data-pending-change="202"]')?.textContent,
+    ).toContain(zh ? "2 个搁置文件" : "2 shelved files");
     const toggle = header.firstElementChild as HTMLButtonElement;
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(toggle.querySelector("svg")).not.toBeNull();

@@ -1,4 +1,4 @@
-import { t as translate, useIsZh } from "../../../shared/i18n";
+import { t as translate, tFor, useIsZh } from "../../../shared/i18n";
 import {
   useRemovalActions,
   projectShelfChanges,
@@ -1653,6 +1653,16 @@ export function PendingPage({
                     )}
                     <b>
                       {change.files.length} {t.files}
+                      {change.shelvedFiles.length > 0 && (
+                        <>
+                          {" · "}
+                          {change.shelvedFiles.length}{" "}
+                          {tFor(
+                            menuEnvironment.preferences.zh ? "zh-CN" : "en-US",
+                            "pending.shelved.files",
+                          )}
+                        </>
+                      )}
                     </b>
                     <div
                       className="pending-cl-actions"
@@ -1862,7 +1872,9 @@ export function PendingPage({
                               />
                             </button>
                             <FolderArchive size={13} aria-hidden="true" />
-                            <span>{t.shelves}</span>
+                            <span>
+                              {t.shelves} ({change.shelvedFiles.length})
+                            </span>
                             <span
                               className="pending-shelf-actions"
                               role="group"
