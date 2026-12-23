@@ -1106,3 +1106,74 @@ it.each([20, 0, 10])(
     ).not.toContain(path);
   },
 );
+
+it("prioritizes the active expanded CL and switches the full-height allocation when another expanded CL is selected", async () => {
+  const makeFiles = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      depotPath: `//fixture/${prefix}-${index}.lua`,
+      action: "edit",
+      state: "openedEdit" as const,
+    }));
+  backend.queryPendingChanges.mockImplementation((query) =>
+    Promise.resolve({
+      requestGeneration: query.requestGeneration,
+      defaultChange: { ...change, id: 0, files: makeFiles("d", 2) },
+      items: [
+        { ...change, id: 10, files: makeFiles("a", 41) },
+        { ...change, id: 20, files: makeFiles("b", 25) },
+      ],
+      hasMore: false,
+      partial: false,
+      stats: {
+        scannedCount: 3,
+        matchedCount: 3,
+        truncatedBySafetyLimit: false,
+      },
+    }),
+  );
+  await act(async () =>
+    root.render(
+      <ContextMenuProvider scope="single-expanded-height" zh={false}>
+        <MenuEnvironment.Provider value={environment()}>
+          <PendingPage
+            t={messages["en-US"]}
+            clientName="workspace"
+            connectionKey="single-expanded-height"
+            demo={false}
+            ready
+          />
+        </MenuEnvironment.Provider>
+      </ContextMenuProvider>,
+    ),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+  const scrollBoxes = () =>
+    [...host.querySelectorAll<HTMLElement>(".pending-file-scroll")].map(
+      (node) => node.style.height,
+    );
+
+  // 1. Expand only CL 10 (41 files = 1230px): uncapped.
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-pending-change="10"]')!.click(),
+  );
+  expect(scrollBoxes()).toEqual(["1230px"]);
+
+  // 2. Also expand Default (2 files = 60px): Default takes 60px, and CL 10 gets all remaining space (632px).
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-pending-change="0"]')!.click(),
+  );
+  expect(scrollBoxes()).toEqual(["60px", "632px"]);
+
+  // 3. Also expand CL 20 (25 files = 750px): in descending CL order [0, 20, 10],
+  // CL 20 becomes active (399px) while CL 10 compacts to 180px.
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-pending-change="20"]')!.click(),
+  );
+  expect(scrollBoxes()).toEqual(["60px", "399px", "180px"]);
+
+  // 4. Clicking compacted CL 10's header activates CL 10 without collapsing it.
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-pending-change="10"]')!.click(),
+  );
+  expect(scrollBoxes()).toEqual(["60px", "180px", "399px"]);
+});

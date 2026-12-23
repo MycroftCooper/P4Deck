@@ -46,6 +46,7 @@ export function PendingFileList({
   onDragEnd,
   sharedSelection,
   onSubmitSelected,
+  maxHeight = 360,
 }: {
   sharedSelection?: {
     state: OpenedFileSelection;
@@ -78,6 +79,7 @@ export function PendingFileList({
   onOpenFile?(file: PendingFile): void;
   onDragFiles?(paths: string[], event: DragEvent<HTMLElement>): void;
   onDragEnd?(): void;
+  maxHeight?: number;
 }) {
   const {
     runtime: { context, mode },
@@ -280,6 +282,10 @@ export function PendingFileList({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const rowHeight = 30;
+  const filtered = !!statusFilter || !!typeFilter;
+  const effectiveMaxHeight = Number.isFinite(maxHeight)
+    ? Math.max(rowHeight, maxHeight - (filtered ? 22 : 0))
+    : Infinity;
   const getItemKey = useCallback((index: number) => nodes[index].id, [nodes]);
   const virtualizer = useVirtualizer({
     count: nodes.length,
@@ -287,19 +293,40 @@ export function PendingFileList({
     estimateSize: () => rowHeight,
     overscan: 8,
     getItemKey,
-    initialRect: { width: 480, height: 288 },
+    initialRect: {
+      width: 480,
+      height:
+        maxHeight === 360
+          ? 288
+          : Math.min(
+              effectiveMaxHeight,
+              Math.max(288, nodes.length * rowHeight),
+            ),
+    },
   });
   const measuredRows = virtualizer.getVirtualItems();
+  const fallbackRowCount =
+    maxHeight === 360
+      ? 24
+      : Math.min(
+          nodes.length,
+          Math.ceil(
+            Math.min(effectiveMaxHeight, nodes.length * rowHeight) / rowHeight,
+          ) + 8,
+        );
   const visibleRows = measuredRows.length
     ? measuredRows
-    : Array.from({ length: Math.min(nodes.length, 24) }, (_, index) => ({
-        index,
-        key: nodes[index].id,
-        start: index * rowHeight,
-        size: rowHeight,
-        end: (index + 1) * rowHeight,
-        lane: 0,
-      }));
+    : Array.from(
+        { length: Math.min(nodes.length, fallbackRowCount) },
+        (_, index) => ({
+          index,
+          key: nodes[index].id,
+          start: index * rowHeight,
+          size: rowHeight,
+          end: (index + 1) * rowHeight,
+          lane: 0,
+        }),
+      );
   useEffect(() => {
     setActiveIndex(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -364,7 +391,6 @@ export function PendingFileList({
     unknown: tFor(zh ? "zh-CN" : "en-US", "pending.fileState.unknown"),
   };
   const statusLabel = (value: string) => statusLabels[value] || value;
-  const filtered = !!statusFilter || !!typeFilter;
   return (
     <div className="pending-file-table-wrap">
       {filtered && (
@@ -492,7 +518,7 @@ export function PendingFileList({
           role="rowgroup"
           style={{
             height: Math.min(
-              360,
+              effectiveMaxHeight,
               Math.max(rowHeight, nodes.length * rowHeight),
             ),
           }}

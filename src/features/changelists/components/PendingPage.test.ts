@@ -3,7 +3,10 @@ import type {
   PendingChange,
   PendingChangeMutationResult,
 } from "../../../shared/contracts";
-import { mergePendingMutation } from "./PendingPage";
+import {
+  allocatePendingListHeights,
+  mergePendingMutation,
+} from "./PendingPage";
 
 const change = (id: number, description = `CL ${id}`): PendingChange => ({
   id,
@@ -83,4 +86,52 @@ it("keeps the previous snapshots when the authoritative refresh failed", () => {
     refreshError: "server unreachable",
   };
   expect(mergePendingMutation(original, incomplete)).toBe(original);
+});
+
+it("prioritizes the active expanded CL while water-filling leftover space into other expanded CLs", () => {
+  const files = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      depotPath: `//depot/f-${index}.lua`,
+      action: "edit",
+    }));
+  const smallDefault = { ...change(0), files: files(2) }; // needs 60px
+  const largeA = { ...change(10), files: files(41) }; // needs 1230px
+  const largeB = { ...change(20), files: files(30) }; // needs 900px
+
+  // Expanding a small CL (Default, 2 files) alongside a large CL (10, 41 files):
+  // even when Default is active, leftover space flows to CL 10 so CL 10 stays expanded.
+  const withSmallActive = allocatePendingListHeights(
+    [smallDefault, largeA],
+    new Set([0, 10]),
+    new Set(),
+    0,
+    1050,
+  );
+  expect(withSmallActive.get(0)?.openedMaxHeight).toBe(60);
+  expect(withSmallActive.get(10)?.openedMaxHeight).toBe(776);
+
+  // Two large CLs expanded: the active CL gets the main budget while the other compacts to 180px.
+  const aActive = allocatePendingListHeights(
+    [largeA, largeB],
+    new Set([10, 20]),
+    new Set(),
+    10,
+    1050,
+  );
+  expect(aActive.get(10)?.openedMaxHeight).toBe(656);
+  expect(aActive.get(10)?.isActive).toBe(true);
+  expect(aActive.get(20)?.openedMaxHeight).toBe(180);
+  expect(aActive.get(20)?.isCompacted).toBe(true);
+
+  // Switching active CL to 20 swaps the primary height budget to 20.
+  const bActive = allocatePendingListHeights(
+    [largeA, largeB],
+    new Set([10, 20]),
+    new Set(),
+    20,
+    1050,
+  );
+  expect(bActive.get(10)?.openedMaxHeight).toBe(180);
+  expect(bActive.get(20)?.openedMaxHeight).toBe(656);
+  expect(bActive.get(20)?.isActive).toBe(true);
 });
