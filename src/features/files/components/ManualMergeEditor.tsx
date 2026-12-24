@@ -513,8 +513,11 @@ export function ManualMergeEditor({
     setSaveResult(undefined);
   };
 
-  const applyChunkState = (chunk: ManualMergeChunk, nextState: ChunkState) => {
-    if (!session) return;
+  const applyChunkState = (
+    chunk: ManualMergeChunk,
+    nextState: ChunkState,
+  ): string => {
+    if (!session) return result;
     setEditingChunkId(undefined);
     setSelectedChunkId(chunk.id);
     const nextDecisions: ChunkStateMap = {
@@ -552,6 +555,7 @@ export function ManualMergeEditor({
         commit(nextResult, true, nextDecisions);
       }
     }
+    return nextResult;
   };
 
   const applyChunkDecision = (
@@ -589,10 +593,10 @@ export function ManualMergeEditor({
     });
   };
 
-  const commitInlineEdit = (chunk: ManualMergeChunk) => {
-    if (editingChunkId !== chunk.id) return;
+  const commitInlineEdit = (chunk: ManualMergeChunk): string => {
+    if (editingChunkId !== chunk.id) return result;
     const classified = classifyChunkEdit(chunk, editingDraft);
-    applyChunkState(chunk, classified);
+    return applyChunkState(chunk, classified);
   };
 
   const cancelInlineEdit = () => {
@@ -742,16 +746,20 @@ export function ManualMergeEditor({
     andResolve = false,
   }: { andResolve?: boolean } = {}) => {
     if (!session || busy || externalBusy) return;
+    let effectiveResult = result;
+    let currentValidation = validation;
     if (editingChunkId !== undefined) {
       const activeChunk = chunks.find((c) => c.id === editingChunkId);
-      if (activeChunk) commitInlineEdit(activeChunk);
+      if (activeChunk) {
+        effectiveResult = commitInlineEdit(activeChunk);
+        currentValidation = undefined;
+      }
     }
     const requestEpoch = epoch.current;
     const requestConnection = connectionKey;
     setBusy(true);
     setMessage("");
     try {
-      let currentValidation = validation;
       if (!currentValidation?.valid || !currentValidation.token) {
         const validateOpId = crypto.randomUUID();
         beginMergeIntent({
@@ -762,7 +770,7 @@ export function ManualMergeEditor({
         try {
           const vRaw: unknown = await backend.validateManualMerge({
             sessionId: session.sessionId,
-            result,
+            result: effectiveResult,
             operationId: validateOpId,
           });
           settleMergeIntent(validateOpId);
@@ -833,7 +841,7 @@ export function ManualMergeEditor({
             ? value
             : { ...value, outcome: "unknown", resolveToken: undefined },
         );
-        if (committed) setSavedBaseline(result);
+        if (committed) setSavedBaseline(effectiveResult);
         setValidation(undefined);
         setMessage(
           lifecycle && !committed
@@ -915,7 +923,7 @@ export function ManualMergeEditor({
   };
 
   const saveAndResolve = async () => {
-    if (saveResult?.resolveToken) {
+    if (editingChunkId === undefined && saveResult?.resolveToken) {
       await resolve();
       return;
     }
@@ -2121,7 +2129,13 @@ export function ManualMergeEditor({
         <button
           type="button"
           className="merge-pill-btn"
-          disabled={busy || externalBusy || unresolvedCount > 0 || !!saveResult}
+          disabled={
+            busy ||
+            externalBusy ||
+            editingChunkId !== undefined ||
+            unresolvedCount > 0 ||
+            !!saveResult
+          }
           onClick={() => void save()}
         >
           {t("files.confirm.atomic.save")}
@@ -2132,6 +2146,7 @@ export function ManualMergeEditor({
           disabled={
             busy ||
             externalBusy ||
+            editingChunkId !== undefined ||
             (unresolvedCount > 0 && !saveResult?.resolveToken)
           }
           onClick={() => void saveAndResolve()}

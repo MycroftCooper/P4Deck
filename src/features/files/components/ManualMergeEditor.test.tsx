@@ -835,3 +835,116 @@ it("reuses existing saveResult.resolveToken when 'Mark resolved and verify' is c
   );
   expect(onFinished).toHaveBeenCalledTimes(1);
 });
+
+it("disables bottom save/resolve buttons while an inline chunk edit is open and re-enables them with the new content after Apply", async () => {
+  vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
+    available: false,
+  });
+  vi.spyOn(backend, "openManualMerge").mockResolvedValue({
+    ...session("inline-edit-save-guard", conflict(1, "yoursA\n", "theirsA\n")),
+    base: "baseA\n",
+    theirs: "theirsA\n",
+    yours: "yoursA\n",
+    unresolvedBlocks: 1,
+    chunks: [
+      {
+        id: 1,
+        kind: "conflict",
+        base: "baseA\n",
+        theirs: "theirsA\n",
+        yours: "yoursA\n",
+        baseRange: [1, 2],
+        theirsRange: [1, 2],
+        yoursRange: [1, 2],
+      },
+    ],
+  });
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
+  const validateSpy = vi
+    .spyOn(backend, "validateManualMerge")
+    .mockResolvedValue({
+      valid: true,
+      unresolvedBlocks: 0,
+      resultDigest: "digest-inline",
+      token: "token-inline",
+      expiresAt: Date.now() + 60_000,
+      message: "validated",
+    });
+  vi.spyOn(backend, "confirmManualMergeSave").mockResolvedValue({
+    outcome: "succeeded",
+    message: "saved",
+    resultDigest: "digest-inline",
+    resolveToken: "resolve-inline",
+    resolveExpiresAt: Date.now() + 60_000,
+    operationId: "op-inline-save",
+    refresh: {
+      pendingChanges: false,
+      workspaceStatus: false,
+      depotPaths: ["//depot/file.txt"],
+      reason: "manualMergeSave",
+    },
+  });
+  vi.spyOn(backend, "confirmManualMergeResolve").mockResolvedValue({
+    outcome: "succeeded",
+    message: "resolved",
+    operationIds: ["op-inline-resolve"],
+    files: [],
+    refresh: {
+      pendingChanges: true,
+      workspaceStatus: true,
+      depotPaths: ["//depot/file.txt"],
+      reason: "manualMergeResolve",
+    },
+  });
+
+  await renderEditor("inline-edit-save-guard");
+
+  const chunk1 = host.querySelector('[data-chunk-id="1"]')!;
+  const leftArrow = chunk1.querySelector<HTMLButtonElement>(
+    ".manual-merge-gutter.is-left button.merge-gutter-arrow",
+  )!;
+  await act(async () => leftArrow.click());
+
+  const saveBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === "Confirm atomic save",
+  )!;
+  const resolveBtn = [
+    ...host.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent === "Mark resolved and verify")!;
+  expect(saveBtn.disabled).toBe(false);
+  expect(resolveBtn.disabled).toBe(false);
+
+  // Start re-editing the resolved chunk: bottom buttons must be disabled until Apply/Cancel.
+  const editBtn = [
+    ...chunk1.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent?.includes("Edit chunk"))!;
+  await act(async () => editBtn.click());
+  expect(saveBtn.disabled).toBe(true);
+  expect(resolveBtn.disabled).toBe(true);
+
+  const inlineArea = chunk1.querySelector(
+    "textarea.merge-inline-chunk-textarea",
+  ) as HTMLTextAreaElement;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(inlineArea, "updatedInlineContent");
+    inlineArea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const applyBtn = [
+    ...chunk1.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent === "Apply")!;
+  await act(async () => applyBtn.click());
+  expect(saveBtn.disabled).toBe(false);
+  expect(resolveBtn.disabled).toBe(false);
+
+  await act(async () => resolveBtn.click());
+  expect(validateSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      result: "updatedInlineContent\n",
+    }),
+  );
+});
