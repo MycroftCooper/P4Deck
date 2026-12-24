@@ -62,13 +62,32 @@ const minBackgroundTextContrast = 7;
  * theme text stays readable. The hue survives; the theme keeps its light/dark
  * character, so accents, status colors, menus and dialogs stay coherent.
  */
+function lightTintTarget(seed: string): string {
+  const [r, g, b] = rgb(seed);
+  if (r === g && g === b) return seed;
+  const avg = (r + g + b) / 3;
+  // Lift dark seeds into a bright pastel of the same hue so light mode stays
+  // airy and warm/cool-tinted instead of turning into a muddy dark grey.
+  return (
+    "#" +
+    [r, g, b]
+      .map((channel) =>
+        Math.max(0, Math.min(255, Math.round(215 + (channel - avg) * 2.2)))
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
+}
+
 function themedBackground(seed: string, dark: boolean): string {
   const base = themeBase(dark);
   const text = themeText(dark);
-  const desired = dark ? 0.42 : 0.18;
+  const target = dark ? seed : lightTintTarget(seed);
+  const desired = dark ? 0.42 : target === seed ? 0.08 : 0.24;
   for (let step = 0; step <= 12; step++) {
     const amount = desired * (1 - step / 12);
-    const candidate = mix(base, seed, amount);
+    const candidate = mix(base, target, amount);
     if (contrast(text, candidate) >= minBackgroundTextContrast)
       return candidate;
   }
@@ -116,17 +135,17 @@ export function backgroundTokens(
   if (!seed) return null;
   const bg = themedBackground(seed, dark);
   const text = themeText(dark);
-  const chrome = mix(bg, dark ? "#ffffff" : "#000000", dark ? 0.055 : 0.05);
-  const chrome2 = mix(bg, dark ? "#ffffff" : "#000000", dark ? 0.11 : 0.1);
+  const chrome = mix(bg, dark ? "#ffffff" : "#000000", dark ? 0.055 : 0.036);
+  const chrome2 = mix(bg, dark ? "#ffffff" : "#000000", dark ? 0.11 : 0.056);
   const chromeCommand = mix(
     bg,
     dark ? "#ffffff" : "#000000",
-    dark ? 0.025 : 0.025,
+    dark ? 0.025 : 0.018,
   );
-  const panel = mix(bg, "#ffffff", dark ? 0.07 : 0.82);
-  const panel2 = mix(bg, "#ffffff", dark ? 0.03 : 0.5);
-  const panel3 = mix(bg, dark ? "#ffffff" : "#000000", dark ? 0.13 : 0.03);
-  const border = mix(bg, dark ? "#ffffff" : "#000000", dark ? 0.2 : 0.14);
+  const panel = mix(bg, "#ffffff", dark ? 0.07 : 0.88);
+  const panel2 = mix(bg, "#ffffff", dark ? 0.03 : 0.58);
+  const panel3 = mix(bg, dark ? "#ffffff" : "#000000", dark ? 0.13 : 0.025);
+  const border = mix(bg, dark ? "#ffffff" : "#000000", dark ? 0.2 : 0.1);
   const surfaces = [bg, chromeCommand, chrome, chrome2, panel, panel2, panel3];
   // Muted keeps headroom above the 4.5 floor so faint still reads as the
   // quieter of the two while every surface stays readable.

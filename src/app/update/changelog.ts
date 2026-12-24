@@ -48,6 +48,28 @@ export function notesFor(
 
 export const CHANGELOG: readonly ChangelogRelease[] = [
   {
+    version: "0.1.18",
+    date: "2026-12-24",
+    notes: {
+      zh: [
+        "并排三列手工合并编辑器：合并视图升级为「左来源 (Theirs) · 中合并结果 (Result) · 右本地 (Yours)」并排三列同步滚动布局，新增行间箭头（`»` / `«`）一键采纳、按住 `Shift` 点击箭头组合追加（`左 + 右` / `右 + 左`）、中间结果区双击直接手改单块内容，以及底部全文件源码预览抽屉",
+        "待提交（Pending）展开高度自适应分配：当页面垂直空间充裕时，优先将当前激活 CL 的文件列表与搁置列表撑高填满剩余视口高度，减少内部小滚动框局促感",
+        "待提交（Pending）与 CL 详情新增搁置文件计数：CL 卡片顶栏、已搁置文件分组标题以及 CL 详情弹窗的文件列表标题直接显示搁置文件数量（如 `63 文件 · 63 个搁置文件`、`已搁置文件 (63)`）",
+        "解决冲突（Resolve）自动关闭与状态即时刷新：当最后一个待处理冲突解决完成时自动关闭「解决文件合并」弹窗，并立即清除待提交列表与文件图标上的红色 `!` 冲突标记、刷新后端 Pending 分页缓存",
+        "消除查询取消误报错：当新操作主动取消上一轮正在进行的后台查询时，不再在页面顶部闪现 `CancelledError` / `AbortError`",
+        "界面与主题细节优化：改进浅色模式自定义背景色的明度提亮算法，统一透明轨道圆角细滚动条与左侧资源栏折叠柄样式",
+      ],
+      en: [
+        "Side-by-side three-column manual merge editor: upgraded to a synchronized three-column layout (Left Theirs · Center Merged Result · Right Yours) with gutter arrows (`»` / `«`) for one-click adoption, `Shift` + click to append both sides (`Left + Right` / `Right + Left`), double-click inline chunk editing in the center pane, and a collapsible raw full-file preview drawer",
+        "Adaptive height allocation on the Pending page: when vertical viewport space is available, the active changelist's opened and shelved file tables automatically expand to fill the remaining height",
+        "Shelved file counts in Pending and Change Details: pending changelist headers, the Shelved Files section header, and the Change Details dialog now display the exact shelved file count (for example `63 files · 63 shelved files` and `Shelved Files (63)`)",
+        "Auto-close Resolve dialog and refresh file status immediately: resolving the last remaining conflict now closes the Resolve dialog automatically, clears the red `!` conflict badge in Pending immediately, and invalidates backend pending page caches",
+        "Suppressed superseded query cancellation errors: cancelling an in-flight background snapshot query no longer flashes `CancelledError` or `AbortError` banners",
+        "UI and theme polish: improved light-mode custom background pastel lifting, refined pill scrollbars with transparent tracks, and polished the resource sidebar collapse handle",
+      ],
+    },
+  },
+  {
     version: "0.1.17",
     date: "2026-12-21",
     notes: {

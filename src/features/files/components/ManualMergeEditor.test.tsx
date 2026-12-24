@@ -541,3 +541,91 @@ it("restores chunk button decisions on Undo/Redo and does not glue chunks missin
   expect(chunk1.className).toContain("decision-theirs");
   expect(resultArea.value).toBe("theirsNoEof\ntail\n");
 });
+
+it("supports DeltaView-style inline chunk editing and Shift-click gutter append without breaking other chunks", async () => {
+  vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
+    available: false,
+  });
+  vi.spyOn(backend, "openManualMerge").mockResolvedValue({
+    ...session(
+      "deltaview-inline-session",
+      `${conflict(1, "yoursA\n", "theirsA\n")}${conflict(2, "yoursB\n", "theirsB\n")}`,
+    ),
+    base: "baseA\nbaseB\n",
+    theirs: "theirsA\ntheirsB\n",
+    yours: "yoursA\nyoursB\n",
+    unresolvedBlocks: 2,
+    chunks: [
+      {
+        id: 1,
+        kind: "conflict",
+        base: "baseA\n",
+        theirs: "theirsA\n",
+        yours: "yoursA\n",
+        baseRange: [1, 2],
+        theirsRange: [1, 2],
+        yoursRange: [1, 2],
+      },
+      {
+        id: 2,
+        kind: "conflict",
+        base: "baseB\n",
+        theirs: "theirsB\n",
+        yours: "yoursB\n",
+        baseRange: [2, 3],
+        theirsRange: [2, 3],
+        yoursRange: [2, 3],
+      },
+    ],
+  });
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
+  await renderEditor("deltaview-inline-session");
+
+  const chunk1 = host.querySelector('[data-chunk-id="1"]')!;
+  const editBtn = [
+    ...chunk1.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent?.includes("Edit chunk"))!;
+  await act(async () => editBtn.click());
+
+  const inlineArea = chunk1.querySelector(
+    "textarea.merge-inline-chunk-textarea",
+  ) as HTMLTextAreaElement;
+  expect(inlineArea).toBeTruthy();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(inlineArea, "customMergedLineA");
+    inlineArea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const applyBtn = [
+    ...chunk1.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent === "Apply")!;
+  await act(async () => applyBtn.click());
+
+  expect(chunk1.className).toContain("decision-edited");
+
+  // Now use gutter arrow + Shift-click on chunk 2: first click takes Theirs, Shift-click Yours appends it
+  const chunk2 = host.querySelector('[data-chunk-id="2"]')!;
+  const leftArrow = chunk2.querySelector<HTMLButtonElement>(
+    ".manual-merge-gutter.is-left button.merge-gutter-arrow",
+  )!;
+  await act(async () => leftArrow.click());
+  expect(chunk2.className).toContain("decision-theirs");
+
+  const rightArrow = chunk2.querySelector<HTMLButtonElement>(
+    ".manual-merge-gutter.is-right button.merge-gutter-arrow",
+  )!;
+  await act(async () => {
+    rightArrow.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, shiftKey: true }),
+    );
+  });
+  expect(chunk2.className).toContain("decision-theirsYours");
+
+  const resultArea = host.querySelector(
+    '[aria-label="Result"]',
+  ) as HTMLTextAreaElement;
+  expect(resultArea.value).toBe("customMergedLineA\ntheirsB\nyoursB\n");
+});

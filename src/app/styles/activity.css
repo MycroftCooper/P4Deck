@@ -50,6 +50,7 @@
 }
 .tree-content .tree-list {
   flex: 1;
+  margin-right: 6px;
 }
 .resource-tree-row,
 .resource-tree-notice {
@@ -123,16 +124,17 @@
 }
 .resource-collapse {
   position: absolute;
-  z-index: 3;
+  z-index: 5;
   right: 0;
   top: 50%;
   transform: translateY(-50%);
   width: 8px;
-  height: 48px;
+  height: 44px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 1px solid var(--border);
+  border-right: 0;
   border-radius: 6px 0 0 6px;
   color: var(--muted);
   background: var(--panel-3);
@@ -167,7 +169,7 @@
 }
 .resource-resize-handle {
   position: absolute;
-  z-index: 2;
+  z-index: 4;
   inset: 0 0 0 auto;
   width: 8px;
   cursor: col-resize;
@@ -176,8 +178,12 @@
 .resource-resize-handle:hover,
 .resource-resize-handle:focus-visible,
 .resource-resize-handle.is-resizing {
-  background: var(--accent-soft);
-  box-shadow: inset -2px 0 var(--accent);
+  background: linear-gradient(
+    to left,
+    var(--accent) 0px,
+    var(--accent) 2px,
+    transparent 3px
+  );
   outline: none;
 }
 .resource-explorer.is-collapsed > .resource-resize-handle:not(.is-resizing) {

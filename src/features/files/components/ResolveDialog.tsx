@@ -400,6 +400,15 @@ export function ResolveDialog({
         initialUnresolved.current = next.conflicts.filter(
           (item) => item.status === "unresolved",
         ).length;
+      if (
+        !selection?.initial &&
+        (initialUnresolved.current ?? 0) > 0 &&
+        next.conflicts.length === 0 &&
+        next.blockers.length === 0
+      ) {
+        onDismiss();
+        return true;
+      }
       setChecked((previous) => {
         const unresolved = next.conflicts
           .filter((item) => item.status === "unresolved")
@@ -546,6 +555,13 @@ export function ResolveDialog({
       );
       if (!stillCurrent()) return;
       if (!recoveredOk) return;
+      if (recoveredOk && preflight) {
+        const legacy = unwrapMergeLegacy<WorkflowResult>(recovered);
+        if (legacy) {
+          await publishWorkflowResult(legacy, preflight.target, connectionKey);
+          if (!stillCurrent()) return;
+        }
+      }
       const checked = await inspect({
         previousIndex: options.previousIndex,
         resolvedPath: options.resolvedPath,
@@ -588,6 +604,10 @@ export function ResolveDialog({
         }
         settleMergeIntent(operationId);
         running.current = false;
+        if (legacy) {
+          await publishWorkflowResult(legacy, preflight.target, connectionKey);
+          if (!stillCurrent()) return;
+        }
         const done = `${options.label}: ${lifecycle.message}`;
         const checked = await inspect({
           previousIndex: options.previousIndex,

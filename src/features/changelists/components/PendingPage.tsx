@@ -109,6 +109,7 @@ import type { PendingFile } from "../../../shared/contracts";
 import { filterPendingChanges } from "../pendingQueries";
 import { connectionPresentation } from "../../settings/connectionWizard";
 import { PageHeaderActionsContext } from "../../../app/docking/chrome";
+import { localizeBackendError } from "../../../shared/localizeError";
 type T = (typeof messages)[keyof typeof messages];
 const openedStates: Record<string, WorkspaceNode["state"]> = {
   add: "openedAdd",
@@ -1615,7 +1616,7 @@ export function PendingPage({
               </button>
             </>
           ) : (
-            error
+            localizeBackendError(error, zh)
           )}
         </div>
       )}

@@ -1177,3 +1177,54 @@ it("prioritizes the active expanded CL and switches the full-height allocation w
   );
   expect(scrollBoxes()).toEqual(["60px", "180px", "399px"]);
 });
+
+it("suppresses CancelledError when a local update cancels an in-flight refresh and localizes surfaced backend errors", async () => {
+  writeSnapshot(pendingSnapshotKey(runtime), {
+    changes: [change],
+    partial: false,
+    stats: {
+      scannedCount: 1,
+      matchedCount: 1,
+      truncatedBySafetyLimit: false,
+    },
+  });
+  // Keep an in-flight Pending query pending when the user deletes an empty CL.
+  backend.queryPendingChanges.mockImplementation(() => new Promise(() => {}));
+  backend.mutatePendingChange.mockReturnValue(new Promise(() => {}));
+  await act(async () =>
+    root.render(
+      <ContextMenuProvider scope="cancel-in-flight" zh={true}>
+        <MenuEnvironment.Provider
+          value={{
+            ...environment(),
+            preferences: {
+              ...environment().preferences,
+              locale: "zh-CN",
+              t: messages["zh-CN"],
+              zh: true,
+            },
+          }}
+        >
+          <PendingSync />
+          <PendingPage
+            t={messages["zh-CN"]}
+            clientName="workspace"
+            connectionKey="cancel-in-flight"
+            demo={false}
+            ready
+          />
+        </MenuEnvironment.Provider>
+      </ContextMenuProvider>,
+    ),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  window.dispatchEvent(new CustomEvent("p4deck:pending-refresh"));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  // Trigger updatePendingChanges while the refresh is in flight.
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="删除"]')!.click(),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.textContent).not.toContain("CancelledError");
+});

@@ -2441,6 +2441,31 @@ export const en: Catalog & Record<MsgKey, string> = {
   "files.merge.use.yours": "Use Yours (Right)",
   "files.merge.use.theirs.yours": "⇄ Left + Right",
   "files.merge.use.yours.theirs": "⇄ Right + Left",
+  "files.merge.use.base": "Use Base",
+  "files.merge.edit.chunk": "Edit chunk",
+  "files.merge.editing.hint":
+    "Editing by hand · Ctrl+Enter applies · Esc cancels",
+  "files.merge.apply": "Apply",
+  "files.merge.cancel": "Cancel",
+  "files.merge.all.resolved": "All conflicts resolved",
+  "files.merge.auto.merged.note": "{p1} changes merged automatically",
+  "files.merge.unsaved": "● unsaved",
+  "files.merge.placeholder.unresolved":
+    "unresolved: take theirs, yours or double-click to edit",
+  "files.merge.placeholder.removed": "nothing here (lines removed)",
+  "files.merge.gutter.take.theirs":
+    "Take Theirs (left) · Shift-click appends below",
+  "files.merge.gutter.take.yours":
+    "Take Yours (right) · Shift-click appends below",
+  "files.merge.status.unresolved": "unresolved",
+  "files.merge.status.auto": "merged automatically",
+  "files.merge.status.theirs": "took theirs (left)",
+  "files.merge.status.yours": "took yours (right)",
+  "files.merge.status.theirs.yours": "took theirs, then yours",
+  "files.merge.status.yours.theirs": "took yours, then theirs",
+  "files.merge.status.base": "took base",
+  "files.merge.status.edited": "edited by hand",
+  "files.merge.toggle.raw.result": "Raw result preview",
   "files.merge.reset.conflict": "Reset conflict",
   "files.merge.manual.edited":
     "✎ Result manually edited (chunk buttons update remaining markers)",
