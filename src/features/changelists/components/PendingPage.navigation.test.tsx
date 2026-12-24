@@ -311,6 +311,7 @@ it("runs header actions for the entire clicked CL despite file filters, and disa
       depotPath: "//depot/a.cs",
       clientPath: "//workspace/a.cs",
       action: "edit",
+      resolve: "unresolved" as const,
     },
     {
       depotPath: "//depot/new.txt",
@@ -321,6 +322,7 @@ it("runs header actions for the entire clicked CL despite file filters, and disa
       depotPath: "//depot/old.txt",
       clientPath: "//workspace/old.txt",
       action: "move/delete",
+      resolve: "unresolved" as const,
     },
   ];
   backend.queryPendingChanges.mockImplementation((query) =>
@@ -407,6 +409,37 @@ it("runs header actions for the entire clicked CL despite file filters, and disa
     revert,
   );
   expect(host.querySelector(".pending-body")).toBeTruthy();
+  const resolveBadge = host.querySelector<HTMLButtonElement>(
+    '[data-pending-change="202"] .pending-resolve-badge',
+  )!;
+  expect(resolveBadge.disabled).toBe(false);
+  await act(async () => resolveBadge.click());
+  expect(run).toHaveBeenLastCalledWith(
+    "resolve",
+    {
+      type: "file",
+      scopeLabel: "CL 202 · Needs resolve",
+      node: expect.objectContaining({
+        depotPath: "//depot/a.cs",
+        state: "conflicted",
+        changelistId: 202,
+      }),
+      nodes: [
+        expect.objectContaining({
+          depotPath: "//depot/a.cs",
+          state: "conflicted",
+          changelistId: 202,
+        }),
+        expect.objectContaining({
+          depotPath: "//depot/old.txt",
+          state: "conflicted",
+          changelistId: 202,
+        }),
+      ],
+    },
+    resolveBadge,
+  );
+  expect(host.querySelector(".pending-body")).toBeTruthy();
   const unchanged = host.querySelector<HTMLButtonElement>(
     '[aria-label="Revert unchanged CL 202"]',
   )!;
@@ -448,6 +481,7 @@ it("runs header actions for the entire clicked CL despite file filters, and disa
   expect(
     [
       ...host.querySelectorAll<HTMLButtonElement>(".pending-cl-actions button"),
+      ...host.querySelectorAll<HTMLButtonElement>(".pending-resolve-badge"),
     ].every((button) => button.disabled),
   ).toBe(true);
 });
@@ -1106,3 +1140,125 @@ it.each([20, 0, 10])(
     ).not.toContain(path);
   },
 );
+
+it("prioritizes the active expanded CL and switches the full-height allocation when another expanded CL is selected", async () => {
+  const makeFiles = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      depotPath: `//fixture/${prefix}-${index}.lua`,
+      action: "edit",
+      state: "openedEdit" as const,
+    }));
+  backend.queryPendingChanges.mockImplementation((query) =>
+    Promise.resolve({
+      requestGeneration: query.requestGeneration,
+      defaultChange: { ...change, id: 0, files: makeFiles("d", 2) },
+      items: [
+        { ...change, id: 10, files: makeFiles("a", 41) },
+        { ...change, id: 20, files: makeFiles("b", 25) },
+      ],
+      hasMore: false,
+      partial: false,
+      stats: {
+        scannedCount: 3,
+        matchedCount: 3,
+        truncatedBySafetyLimit: false,
+      },
+    }),
+  );
+  await act(async () =>
+    root.render(
+      <ContextMenuProvider scope="single-expanded-height" zh={false}>
+        <MenuEnvironment.Provider value={environment()}>
+          <PendingPage
+            t={messages["en-US"]}
+            clientName="workspace"
+            connectionKey="single-expanded-height"
+            demo={false}
+            ready
+          />
+        </MenuEnvironment.Provider>
+      </ContextMenuProvider>,
+    ),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+  const scrollBoxes = () =>
+    [...host.querySelectorAll<HTMLElement>(".pending-file-scroll")].map(
+      (node) => node.style.height,
+    );
+
+  // 1. Expand only CL 10 (41 files = 1230px): uncapped.
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-pending-change="10"]')!.click(),
+  );
+  expect(scrollBoxes()).toEqual(["1230px"]);
+
+  // 2. Also expand Default (2 files = 60px): Default takes 60px, and CL 10 gets all remaining space (632px).
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-pending-change="0"]')!.click(),
+  );
+  expect(scrollBoxes()).toEqual(["60px", "632px"]);
+
+  // 3. Also expand CL 20 (25 files = 750px): in descending CL order [0, 20, 10],
+  // CL 20 becomes active (399px) while CL 10 compacts to 180px.
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-pending-change="20"]')!.click(),
+  );
+  expect(scrollBoxes()).toEqual(["60px", "399px", "180px"]);
+
+  // 4. Clicking compacted CL 10's header activates CL 10 without collapsing it.
+  await act(async () =>
+    host.querySelector<HTMLElement>('[data-pending-change="10"]')!.click(),
+  );
+  expect(scrollBoxes()).toEqual(["60px", "180px", "399px"]);
+});
+
+it("suppresses CancelledError when a local update cancels an in-flight refresh and localizes surfaced backend errors", async () => {
+  writeSnapshot(pendingSnapshotKey(runtime), {
+    changes: [change],
+    partial: false,
+    stats: {
+      scannedCount: 1,
+      matchedCount: 1,
+      truncatedBySafetyLimit: false,
+    },
+  });
+  // Keep an in-flight Pending query pending when the user deletes an empty CL.
+  backend.queryPendingChanges.mockImplementation(() => new Promise(() => {}));
+  backend.mutatePendingChange.mockReturnValue(new Promise(() => {}));
+  await act(async () =>
+    root.render(
+      <ContextMenuProvider scope="cancel-in-flight" zh={true}>
+        <MenuEnvironment.Provider
+          value={{
+            ...environment(),
+            preferences: {
+              ...environment().preferences,
+              locale: "zh-CN",
+              t: messages["zh-CN"],
+              zh: true,
+            },
+          }}
+        >
+          <PendingSync />
+          <PendingPage
+            t={messages["zh-CN"]}
+            clientName="workspace"
+            connectionKey="cancel-in-flight"
+            demo={false}
+            ready
+          />
+        </MenuEnvironment.Provider>
+      </ContextMenuProvider>,
+    ),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  window.dispatchEvent(new CustomEvent("p4deck:pending-refresh"));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  // Trigger updatePendingChanges while the refresh is in flight.
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="删除"]')!.click(),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.textContent).not.toContain("CancelledError");
+});

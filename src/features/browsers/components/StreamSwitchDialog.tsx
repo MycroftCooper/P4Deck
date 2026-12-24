@@ -186,6 +186,11 @@ export function StreamSwitchDialog({
       setResult(next);
       setPhase("result");
       if (next.runtime) pendingRuntime.current = next.runtime;
+      if (verifiedStreamSwitch(next)) {
+        if (next.runtime) onRuntime?.(next.runtime);
+        onRefresh(next);
+        onDismiss();
+      }
     } catch (cause) {
       if (!mounted.current || seq !== sequence.current) return;
       const recovered = dispatching

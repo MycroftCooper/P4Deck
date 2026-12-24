@@ -132,9 +132,12 @@ function updatePendingChanges(
   const fetching = appCache.getQueryState(key)?.fetchStatus === "fetching";
   apply();
   if (!fetching) return;
-  void appCache.cancelQueries({ queryKey: key }, { revert: false }).then(() => {
-    if (revalidate) void appCache.invalidateQueries({ queryKey: key });
-  });
+  void appCache
+    .cancelQueries({ queryKey: key }, { revert: false, silent: true })
+    .then(() => {
+      apply();
+      if (revalidate) void appCache.invalidateQueries({ queryKey: key });
+    });
 }
 
 /** Cached Pending changelists for pickers that must not wait for P4. */
@@ -201,11 +204,37 @@ export function usePendingCacheSync(
       );
     };
     const workflow = (event: Event) => {
-      if (
-        (event as CustomEvent<WorkflowRefreshDetail>).detail?.connectionKey ===
-        connectionKey
-      )
-        refresh(event);
+      const detail = (event as CustomEvent<WorkflowRefreshDetail>).detail;
+      if (detail?.connectionKey !== connectionKey) return;
+      const resolvedPaths = new Set(
+        (detail.result?.files ?? [])
+          .filter((file) => file.state === "succeeded")
+          .map((file) => file.depotPath),
+      );
+      if (detail.target?.kind === "resolve" && resolvedPaths.size > 0) {
+        void hydrateSnapshot(key, validate).then(() => {
+          updatePendingChanges(
+            key,
+            (changes) =>
+              changes.map((change) =>
+                change.files.some((file) => resolvedPaths.has(file.depotPath))
+                  ? {
+                      ...change,
+                      files: change.files.map((file) =>
+                        resolvedPaths.has(file.depotPath)
+                          ? { ...file, resolve: undefined }
+                          : file,
+                      ),
+                    }
+                  : change,
+              ),
+            { revalidate: false },
+          );
+          refresh(event);
+        });
+        return;
+      }
+      refresh(event);
     };
     window.addEventListener("p4deck:pending-refresh", refresh);
     window.addEventListener("p4deck:view-activated", activated);
@@ -218,7 +247,7 @@ export function usePendingCacheSync(
         "p4deck:workflow-result",
         ({ payload }) => {
           if (payload?.connectionKey === connectionKey) {
-            refresh(
+            workflow(
               new CustomEvent("p4deck:workflow-result", { detail: payload }),
             );
           }
@@ -279,7 +308,10 @@ export async function refreshPendingAfterToolExit(
   current: () => boolean,
 ) {
   const key = pendingSnapshotKey(runtime);
-  await appCache.cancelQueries({ queryKey: key, exact: true });
+  await appCache.cancelQueries(
+    { queryKey: key, exact: true },
+    { silent: true },
+  );
   if (!current()) return;
   const snapshot = await appCache.fetchQuery({
     queryKey: key,

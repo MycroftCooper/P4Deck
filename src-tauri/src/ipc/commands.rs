@@ -3044,6 +3044,14 @@ pub async fn confirm_resolve(
         .workflows
         .confirm_resolve(confirmation.clone(), Some(&app))
         .await;
+    if matches!(
+        legacy.outcome,
+        WorkflowOutcome::Succeeded | WorkflowOutcome::Partial | WorkflowOutcome::Unknown
+    ) {
+        state.changelists.invalidate_pending_pages();
+        state.search.clear_for_context_switch();
+        state.files.clear_review_cache();
+    }
     let mut facts = Vec::new();
     if let Some(id) = operation_id.as_deref() {
         if let Ok(bounded) = crate::app::merge_resolve_action::recheck_facts(

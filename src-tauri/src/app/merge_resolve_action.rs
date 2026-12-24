@@ -22,7 +22,8 @@ pub const KIND_MANUAL_MERGE_RESOLVE: &str = "manualMergeResolve";
 
 pub const OPTIMISTIC_POLICY: &str = "intentOnly";
 
-const RECHECK_FIELDS: &str = "depotFile,clientFile,action,change,haveRev,headRev,fileType,digest";
+const RECHECK_FIELDS: &str =
+    "depotFile,clientFile,action,change,haveRev,headRev,fileType,digest,unresolved,resolved";
 
 /// Bounded post-write recheck: one read-only fstat over the exact depot scope.
 /// (Kept local to this slice so S4c does not depend on S4a's module.)

@@ -90,7 +90,8 @@ test("dark secondary and faint text remain readable on every workbench surface",
 
 test("dark disabled text stays distinguishable without disappearing", () => {
   const tokens = parseThemes().dark;
-  const opacity = Number(css.match(/--disabled-opacity:\s*([\d.]+)/)[1]);
+  const matches = [...css.matchAll(/--disabled-opacity:\s*([\d.]+)/g)];
+  const opacity = Number(matches.at(-1)[1]);
   assert.ok(opacity > 0 && opacity < 1);
   const blend = (foreground, background) =>
     "#" +

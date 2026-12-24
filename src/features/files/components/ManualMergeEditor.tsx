@@ -1,10 +1,18 @@
 import { t, tFor } from "../../../shared/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Check,
+  CheckCircle2,
+  Code2,
   CornerDownLeft,
+  GitFork,
+  GitMerge,
+  Pencil,
   Redo2,
   RotateCcw,
   Search,
@@ -42,21 +50,29 @@ import {
   computeIntraLineDiffRanges,
 } from "./mergeLineHighlight";
 import {
+  appendChunkSide,
   blocks,
+  classifyChunkEdit,
   computeChunkResultRanges,
   defaultDecisionForChunk,
   deriveChunksFromSession,
+  initialInlineEditorTextForChunk,
+  mergedDisplayLinesForChunk,
+  normalizeChunkState,
   resolveManualMergeBlock,
   resolveManualMergeBlockById,
   sliceCommonChunkIndices,
   splitDisplayLines,
   synthesizeFromChunks,
   type ChunkDecision,
+  type ChunkState,
+  type ChunkStateMap,
 } from "./manualMergeModel";
 
 export {
   resolveManualMergeBlock,
   type ChunkDecision,
+  type ChunkState,
 } from "./manualMergeModel";
 export const manualMergeBlocksForTest = blocks;
 
@@ -104,79 +120,103 @@ function localizeManualMergeError(
   return text;
 }
 
-function renderAlignedMergeRow(
-  chunk: ManualMergeChunk,
-  rowIdx: number,
-  tLine: string | undefined,
-  yLine: string | undefined,
-  withIntraDiff: boolean,
-  resultLineIndex?: number,
+function renderTokens(
+  line: string | undefined,
+  diffRanges: Array<{ start: number; end: number }> = [],
+  sideClass?: "is-theirs" | "is-yours",
 ) {
-  const intra = withIntraDiff
-    ? computeIntraLineDiffRanges(tLine, yLine)
-    : { left: [], right: [] };
-  const tSegments =
-    tLine !== undefined ? buildHighlightedSegments(tLine, intra.left) : [];
-  const ySegments =
-    yLine !== undefined ? buildHighlightedSegments(yLine, intra.right) : [];
-  const tNum = tLine !== undefined ? chunk.theirsRange[0] + rowIdx : "";
-  const yNum = yLine !== undefined ? chunk.yoursRange[0] + rowIdx : "";
-  return (
-    <div
-      key={rowIdx}
-      className="manual-merge-aligned-row"
-      data-result-line={resultLineIndex}
+  if (line === undefined) return null;
+  const segments = buildHighlightedSegments(line, diffRanges);
+  return segments.map((seg, sIdx) => (
+    <span
+      key={sIdx}
+      className={
+        [
+          seg.syntax !== "plain" ? `merge-tok-${seg.syntax}` : "",
+          seg.diffChanged && sideClass ? `merge-word-diff ${sideClass}` : "",
+        ]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
     >
-      <div
-        className={`manual-merge-cell is-theirs ${
-          tLine === undefined ? "is-pad" : ""
-        }`}
-      >
-        <span className="manual-merge-lineno">{tNum}</span>
-        <span className="manual-merge-code">
-          {tSegments.map((seg, sIdx) => (
-            <span
-              key={sIdx}
-              className={
-                [
-                  seg.syntax !== "plain" ? `merge-tok-${seg.syntax}` : "",
-                  seg.diffChanged ? "merge-word-diff is-theirs" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ") || undefined
-              }
-            >
-              {seg.text}
-            </span>
-          ))}
-        </span>
-      </div>
-      <div
-        className={`manual-merge-cell is-yours ${
-          yLine === undefined ? "is-pad" : ""
-        }`}
-      >
-        <span className="manual-merge-lineno">{yNum}</span>
-        <span className="manual-merge-code">
-          {ySegments.map((seg, sIdx) => (
-            <span
-              key={sIdx}
-              className={
-                [
-                  seg.syntax !== "plain" ? `merge-tok-${seg.syntax}` : "",
-                  seg.diffChanged ? "merge-word-diff is-yours" : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ") || undefined
-              }
-            >
-              {seg.text}
-            </span>
-          ))}
-        </span>
-      </div>
-    </div>
-  );
+      {seg.text}
+    </span>
+  ));
+}
+
+function badgeInfoForChunk(
+  chunk: ManualMergeChunk,
+  state: ChunkState,
+): { label: string; tone: "danger" | "warning" | "success" } | null {
+  const isChange = chunk.kind !== "common";
+  if (!isChange && state.decision !== "edited") return null;
+  if (state.decision === "unresolved") {
+    return { label: "conflict", tone: "danger" };
+  }
+  if (state.decision === "edited") {
+    return { label: "edited", tone: "success" };
+  }
+  if (!state.userChosen && chunk.kind !== "conflict") {
+    return { label: "auto", tone: "warning" };
+  }
+  switch (state.decision) {
+    case "theirs":
+      return { label: "theirs", tone: "success" };
+    case "yours":
+    case "both":
+      return { label: "yours", tone: "success" };
+    case "theirsYours":
+      return { label: "left + right", tone: "success" };
+    case "yoursTheirs":
+      return { label: "right + left", tone: "success" };
+    case "base":
+      return { label: "base", tone: "success" };
+    default:
+      return null;
+  }
+}
+
+function statusTextForChunk(
+  chunk: ManualMergeChunk,
+  state: ChunkState,
+): { text: string; tone: "danger" | "warning" | "success" } {
+  if (state.decision === "unresolved") {
+    return { text: t("files.merge.status.unresolved"), tone: "danger" };
+  }
+  if (state.decision === "edited") {
+    return { text: t("files.merge.status.edited"), tone: "success" };
+  }
+  if (!state.userChosen && chunk.kind !== "conflict") {
+    return { text: t("files.merge.status.auto"), tone: "warning" };
+  }
+  switch (state.decision) {
+    case "theirs":
+      return { text: t("files.merge.status.theirs"), tone: "success" };
+    case "yours":
+    case "both":
+      return { text: t("files.merge.status.yours"), tone: "success" };
+    case "theirsYours":
+      return { text: t("files.merge.status.theirs.yours"), tone: "success" };
+    case "yoursTheirs":
+      return { text: t("files.merge.status.yours.theirs"), tone: "success" };
+    case "base":
+      return { text: t("files.merge.status.base"), tone: "success" };
+    default:
+      return { text: t("files.merge.status.auto"), tone: "warning" };
+  }
+}
+
+function sideDiffersFromMerged(
+  mergedLines: string[],
+  isPlaceholder: boolean,
+  sideLines: string[],
+): boolean {
+  if (isPlaceholder) return true;
+  if (mergedLines.length !== sideLines.length) return true;
+  for (let i = 0; i < mergedLines.length; i += 1) {
+    if (mergedLines[i] !== sideLines[i]) return true;
+  }
+  return false;
 }
 
 export function ManualMergeEditor({
@@ -219,15 +259,20 @@ export function ManualMergeEditor({
   const [whitespaceMode, setWhitespaceMode] =
     useState<ManualMergeWhitespaceMode>("default");
   const [showBase, setShowBase] = useState(false);
+  const [showRawResult, setShowRawResult] = useState(false);
   const [expandAllContext, setExpandAllContext] = useState(false);
   const [expandedChunks, setExpandedChunks] = useState<Record<number, boolean>>(
     {},
   );
-  const [decisions, setDecisions] = useState<Record<number, ChunkDecision>>({});
+  const [decisions, setDecisions] = useState<ChunkStateMap>({});
   const [manualOverride, setManualOverride] = useState(false);
+  const [selectedChunkId, setSelectedChunkId] = useState<number>();
+  const [editingChunkId, setEditingChunkId] = useState<number>();
+  const [editingDraft, setEditingDraft] = useState("");
+  const inlineEditorRef = useRef<HTMLTextAreaElement>(null);
   const decisionHistory = useRef<
     Array<{
-      decisions: Record<number, ChunkDecision>;
+      decisions: ChunkStateMap;
       manualOverride: boolean;
     }>
   >([]);
@@ -249,6 +294,7 @@ export function ManualMergeEditor({
     "manualMerge",
   );
   const conflicts = useMemo(() => blocks(result), [result]);
+  const unresolvedCount = conflicts.length;
   const chunks = useMemo(
     () => (session ? deriveChunksFromSession(session) : []),
     [session],
@@ -261,31 +307,13 @@ export function ManualMergeEditor({
     () => chunks.filter((c) => c.kind !== "common"),
     [chunks],
   );
+  const autoMergedCount = useMemo(
+    () => Math.max(0, changeChunks.length - conflictChunks.length),
+    [changeChunks.length, conflictChunks.length],
+  );
   const [activeChangeIndex, setActiveChangeIndex] = useState(0);
   const topScrollRef = useRef<HTMLDivElement>(null);
-  const resultGutterRef = useRef<HTMLDivElement>(null);
-  const resultHighlightRef = useRef<HTMLPreElement>(null);
-  const activeScrollDriver = useRef<"top" | "bottom" | null>(null);
-  const scrollDriverTimer = useRef<number | undefined>(undefined);
-  const armScrollDriver = (driver: "top" | "bottom") => {
-    activeScrollDriver.current = driver;
-    if (scrollDriverTimer.current !== undefined) {
-      window.clearTimeout(scrollDriverTimer.current);
-    }
-    scrollDriverTimer.current = window.setTimeout(() => {
-      if (activeScrollDriver.current === driver) {
-        activeScrollDriver.current = null;
-      }
-    }, 250);
-  };
-  const resultLines = useMemo(
-    () => result.replace(/\r\n/g, "\n").split("\n"),
-    [result],
-  );
-  const resultLineCount = useMemo(
-    () => Math.max(1, resultLines.length),
-    [resultLines.length],
-  );
+
   const chunkResultRanges = useMemo(
     () => computeChunkResultRanges(chunks, decisions),
     [chunks, decisions],
@@ -294,46 +322,22 @@ export function ManualMergeEditor({
     () => new Map(chunkResultRanges.map((r) => [r.chunkId, r])),
     [chunkResultRanges],
   );
-  const resultLineRegions = useMemo(() => {
-    if (manualOverride) return new Map<number, { cls: string; tag?: string }>();
-    const map = new Map<number, { cls: string; tag?: string }>();
-    let conflictSeq = 0;
-    for (const r of chunkResultRanges) {
-      if (r.kind === "conflict") conflictSeq += 1;
-      if (r.kind === "common") continue;
-      const cls =
-        r.decision === "unresolved"
-          ? "is-region-conflict"
-          : r.decision === "theirs"
-            ? "is-region-theirs"
-            : r.decision === "yours"
-              ? "is-region-yours"
-              : "is-region-both";
-      const tag =
-        r.kind === "conflict"
-          ? `${tFor(locale, "files.merge.conflict.tag", { p1: conflictSeq })} · ${r.decision}`
-          : r.decision === "theirs"
-            ? "← Theirs"
-            : r.decision === "yours"
-              ? "← Yours"
-              : "← Both";
-      for (let i = 0; i < r.lineCount; i += 1) {
-        const pos =
-          i === 0
-            ? r.lineCount === 1
-              ? "is-region-single"
-              : "is-region-start"
-            : i === r.lineCount - 1
-              ? "is-region-end"
-              : "is-region-mid";
-        map.set(r.startLine + i, {
-          cls: `${cls} ${pos}`,
-          tag: i === 0 ? tag : undefined,
-        });
-      }
-    }
-    return map;
-  }, [chunkResultRanges, locale, manualOverride]);
+
+  const selectedChunk = useMemo(
+    () =>
+      chunks.find((c) => c.id === selectedChunkId) ??
+      conflictChunks[blockIndex] ??
+      changeChunks[activeChangeIndex] ??
+      chunks[0],
+    [
+      activeChangeIndex,
+      blockIndex,
+      changeChunks,
+      chunks,
+      conflictChunks,
+      selectedChunkId,
+    ],
+  );
 
   useEffect(() => {
     const currentEpoch = ++epoch.current;
@@ -358,6 +362,7 @@ export function ManualMergeEditor({
       setSaveResult(undefined);
       setDecisions({});
       setManualOverride(false);
+      setEditingChunkId(undefined);
     }
     setMessage("");
     setExternalTool(undefined);
@@ -413,10 +418,18 @@ export function ManualMergeEditor({
           (raw as ManualMergeSession);
         setSession(value);
         const initialChunks = deriveChunksFromSession(value);
-        const initialDecisions: Record<number, ChunkDecision> = {};
+        const initialDecisions: ChunkStateMap = {};
         for (const c of initialChunks) {
-          initialDecisions[c.id] = defaultDecisionForChunk(c);
+          initialDecisions[c.id] = {
+            decision: defaultDecisionForChunk(c),
+            userChosen: false,
+          };
         }
+        const firstTarget =
+          initialChunks.find((c) => c.kind === "conflict") ??
+          initialChunks.find((c) => c.kind !== "common") ??
+          initialChunks[0];
+        setSelectedChunkId(firstTarget?.id);
         if (preserveDraftOnWhitespaceChange && previousDraft !== undefined) {
           setSavedBaseline(previousBaseline ?? value.yours);
           setValidation(undefined);
@@ -434,14 +447,10 @@ export function ManualMergeEditor({
         }
         setMessage("");
         queueMicrotask(() => {
-          const firstTarget =
-            initialChunks.find((c) => c.kind === "conflict") ??
-            initialChunks.find((c) => c.kind !== "common");
           if (firstTarget) {
             chunkRefs.current[firstTarget.id]?.scrollIntoView({
               block: "center",
             });
-            scrollResultToChunk(firstTarget.id, initialDecisions);
           }
         });
       })
@@ -462,9 +471,6 @@ export function ManualMergeEditor({
       });
     return () => {
       ++epoch.current;
-      if (scrollDriverTimer.current !== undefined) {
-        window.clearTimeout(scrollDriverTimer.current);
-      }
       void cancelOperation(currentOperationRoot);
     };
   }, [cancelOperation, connectionKey, depotPath, openSession, whitespaceMode]);
@@ -472,7 +478,7 @@ export function ManualMergeEditor({
   const commit = (
     value: string,
     isManualEdit = false,
-    nextDecisions: Record<number, ChunkDecision> = decisions,
+    nextDecisions: ChunkStateMap = decisions,
   ) => {
     const next = [...history.slice(0, historyIndex + 1), value];
     const nextSnapshots = [
@@ -496,6 +502,7 @@ export function ManualMergeEditor({
   };
 
   const restoreHistoryStep = (targetIdx: number) => {
+    setEditingChunkId(undefined);
     setHistoryIndex(targetIdx);
     const snap = decisionHistory.current[targetIdx];
     if (snap) {
@@ -506,108 +513,14 @@ export function ManualMergeEditor({
     setSaveResult(undefined);
   };
 
-  const scrollResultToChunk = (
-    chunkId: number,
-    activeDecisions: Record<number, ChunkDecision> = decisions,
-  ) => {
-    const area = textarea.current;
-    if (!area) return;
-    armScrollDriver("top");
-    const ranges = computeChunkResultRanges(chunks, activeDecisions);
-    const found = ranges.find((r) => r.chunkId === chunkId);
-    const lineOffset = found ? found.startLine : 0;
-    const targetTop = Math.max(0, (lineOffset - 3) * 20);
-    area.scrollTop = targetTop;
-    if (resultGutterRef.current) {
-      resultGutterRef.current.scrollTop = targetTop;
-    }
-    if (resultHighlightRef.current) {
-      resultHighlightRef.current.scrollTop = targetTop;
-    }
-  };
-
-  const handleTopScroll = () => {
-    if (activeScrollDriver.current === "bottom") return;
-    armScrollDriver("top");
-    const topEl = topScrollRef.current;
-    const area = textarea.current;
-    if (!topEl || !area || chunks.length === 0) return;
-    const topRect = topEl.getBoundingClientRect();
-    const probeClientY = topRect.top + 36;
-    const rows = topEl.querySelectorAll<HTMLElement>(
-      ".manual-merge-aligned-row[data-result-line]",
-    );
-    let targetLine: number | undefined;
-    for (const row of rows) {
-      const rect = row.getBoundingClientRect();
-      if (rect.bottom >= probeClientY) {
-        const parsed = Number(row.dataset.resultLine);
-        if (Number.isFinite(parsed)) {
-          targetLine = parsed;
-          break;
-        }
-      }
-    }
-    if (targetLine !== undefined) {
-      const targetScrollTop = Math.max(0, (targetLine - 1) * 20);
-      if (Math.abs(area.scrollTop - targetScrollTop) > 1) {
-        area.scrollTop = targetScrollTop;
-      }
-      if (resultGutterRef.current) {
-        resultGutterRef.current.scrollTop = targetScrollTop;
-      }
-      if (resultHighlightRef.current) {
-        resultHighlightRef.current.scrollTop = targetScrollTop;
-      }
-    }
-  };
-
-  const handleResultScroll = (event: React.UIEvent<HTMLTextAreaElement>) => {
-    const scrollTop = event.currentTarget.scrollTop;
-    const scrollLeft = event.currentTarget.scrollLeft;
-    if (resultGutterRef.current) {
-      resultGutterRef.current.scrollTop = scrollTop;
-    }
-    if (resultHighlightRef.current) {
-      resultHighlightRef.current.scrollTop = scrollTop;
-      resultHighlightRef.current.scrollLeft = scrollLeft;
-    }
-    if (activeScrollDriver.current === "top") return;
-    armScrollDriver("bottom");
-    const topEl = topScrollRef.current;
-    if (!topEl || chunkResultRanges.length === 0) return;
-    const targetLine = Math.floor(scrollTop / 20);
-    const rows = topEl.querySelectorAll<HTMLElement>(
-      ".manual-merge-aligned-row[data-result-line]",
-    );
-    let bestRow: HTMLElement | undefined;
-    for (const row of rows) {
-      const line = Number(row.dataset.resultLine);
-      if (Number.isFinite(line) && line >= targetLine) {
-        bestRow = row;
-        break;
-      }
-      bestRow = row;
-    }
-    if (bestRow) {
-      const topRect = topEl.getBoundingClientRect();
-      const rowRect = bestRow.getBoundingClientRect();
-      const nextTopScroll = Math.max(
-        0,
-        topEl.scrollTop + (rowRect.top - topRect.top) - 24,
-      );
-      if (Math.abs(topEl.scrollTop - nextTopScroll) > 1) {
-        topEl.scrollTop = nextTopScroll;
-      }
-    }
-  };
-
-  const applyChunkDecision = (
-    chunk: ManualMergeChunk,
-    decision: ChunkDecision,
-  ) => {
+  const applyChunkState = (chunk: ManualMergeChunk, nextState: ChunkState) => {
     if (!session) return;
-    const nextDecisions = { ...decisions, [chunk.id]: decision };
+    setEditingChunkId(undefined);
+    setSelectedChunkId(chunk.id);
+    const nextDecisions: ChunkStateMap = {
+      ...decisions,
+      [chunk.id]: nextState,
+    };
     setDecisions(nextDecisions);
     let nextResult = result;
     if (!manualOverride) {
@@ -617,31 +530,81 @@ export function ManualMergeEditor({
         session.lineEnding,
       );
       commit(nextResult, false, nextDecisions);
-    } else if (chunk.kind === "conflict" && decision !== "unresolved") {
+    } else if (
+      chunk.kind === "conflict" &&
+      nextState.decision !== "unresolved" &&
+      nextState.decision !== "edited" &&
+      nextState.decision !== "base"
+    ) {
       const conflictIdx = conflictChunks.findIndex((c) => c.id === chunk.id);
       if (conflictIdx >= 0) {
         nextResult = resolveManualMergeBlockById(
           result,
           conflictIdx + 1,
-          decision === "theirs"
+          nextState.decision === "theirs"
             ? "theirs"
-            : decision === "yours"
+            : nextState.decision === "yours"
               ? "yours"
-              : decision === "theirsYours"
+              : nextState.decision === "theirsYours"
                 ? "theirsYours"
                 : "yoursTheirs",
         );
         commit(nextResult, true, nextDecisions);
       }
     }
-    scrollResultToChunk(chunk.id, nextDecisions);
+  };
+
+  const applyChunkDecision = (
+    chunk: ManualMergeChunk,
+    decision: ChunkDecision,
+  ) => {
+    applyChunkState(chunk, {
+      decision,
+      userChosen: decision !== defaultDecisionForChunk(chunk),
+    });
+  };
+
+  const handleGutterClick = (
+    chunk: ManualMergeChunk,
+    side: "theirs" | "yours",
+    shiftKey: boolean,
+  ) => {
+    if (shiftKey) {
+      const nextState = appendChunkSide(chunk, decisions[chunk.id], side);
+      applyChunkState(chunk, nextState);
+    } else {
+      applyChunkDecision(chunk, side);
+    }
+  };
+
+  const startInlineEdit = (chunk: ManualMergeChunk) => {
+    if (busy || externalBusy) return;
+    setSelectedChunkId(chunk.id);
+    setEditingChunkId(chunk.id);
+    setEditingDraft(
+      initialInlineEditorTextForChunk(chunk, decisions[chunk.id]),
+    );
+    queueMicrotask(() => {
+      inlineEditorRef.current?.focus();
+    });
+  };
+
+  const commitInlineEdit = (chunk: ManualMergeChunk) => {
+    if (editingChunkId !== chunk.id) return;
+    const classified = classifyChunkEdit(chunk, editingDraft);
+    applyChunkState(chunk, classified);
+  };
+
+  const cancelInlineEdit = () => {
+    setEditingChunkId(undefined);
   };
 
   const acceptAllConflicts = (decision: "theirs" | "yours") => {
     if (!session) return;
-    const nextDecisions = { ...decisions };
+    setEditingChunkId(undefined);
+    const nextDecisions: ChunkStateMap = { ...decisions };
     for (const c of conflictChunks) {
-      nextDecisions[c.id] = decision;
+      nextDecisions[c.id] = { decision, userChosen: true };
     }
     setDecisions(nextDecisions);
     if (!manualOverride) {
@@ -661,14 +624,26 @@ export function ManualMergeEditor({
   };
 
   const findNext = () => {
-    if (!search || !textarea.current) return;
-    let index = result
-      .toLocaleLowerCase()
-      .indexOf(search.toLocaleLowerCase(), searchFrom);
-    if (index < 0)
-      index = result.toLocaleLowerCase().indexOf(search.toLocaleLowerCase());
+    if (!search) return;
+    const q = search.toLocaleLowerCase();
+    // Jump to matching chunk in the 3-way view if found
+    const matchingChunk = chunks.find(
+      (c) =>
+        c.theirs.toLocaleLowerCase().includes(q) ||
+        c.yours.toLocaleLowerCase().includes(q) ||
+        c.base.toLocaleLowerCase().includes(q),
+    );
+    if (matchingChunk) {
+      setSelectedChunkId(matchingChunk.id);
+      chunkRefs.current[matchingChunk.id]?.scrollIntoView({ block: "center" });
+    }
+    if (!textarea.current) return;
+    let index = result.toLocaleLowerCase().indexOf(q, searchFrom);
+    if (index < 0) index = result.toLocaleLowerCase().indexOf(q);
     if (index >= 0) {
-      textarea.current.focus();
+      if (showRawResult) {
+        textarea.current.focus();
+      }
       textarea.current.setSelectionRange(index, index + search.length);
       setSearchFrom(index + Math.max(1, search.length));
     }
@@ -681,15 +656,17 @@ export function ManualMergeEditor({
     const conflictNum = Number(block.id);
     const targetChunk = conflictChunks[conflictNum - 1];
     if (targetChunk) {
+      setSelectedChunkId(targetChunk.id);
       const changeIdx = changeChunks.findIndex((c) => c.id === targetChunk.id);
       if (changeIdx >= 0) setActiveChangeIndex(changeIdx);
       chunkRefs.current[targetChunk.id]?.scrollIntoView({
         block: "center",
       });
-      scrollResultToChunk(targetChunk.id);
     }
     queueMicrotask(() => {
-      textarea.current?.focus();
+      if (showRawResult) {
+        textarea.current?.focus();
+      }
       textarea.current?.setSelectionRange(block.start, block.end);
     });
   };
@@ -698,14 +675,77 @@ export function ManualMergeEditor({
     const targetChunk = changeChunks[next];
     if (!targetChunk) return;
     setActiveChangeIndex(next);
+    setSelectedChunkId(targetChunk.id);
     chunkRefs.current[targetChunk.id]?.scrollIntoView({
       block: "center",
     });
-    scrollResultToChunk(targetChunk.id);
   };
 
-  const save = async () => {
+  const executeResolveWithToken = async (
+    token: string,
+    resultDigest: string,
+    requestEpoch: number,
+    requestConnection: string,
+  ) => {
+    if (!session) return;
+    const operationId = crypto.randomUUID();
+    beginMergeIntent({
+      kind: "manualMergeResolve",
+      operationId,
+      targetKey: connectionKey,
+    });
+    try {
+      const raw: unknown = await backend.confirmManualMergeResolve({
+        token,
+        sessionId: session.sessionId,
+        resultDigest,
+        acknowledge: true,
+        operationId,
+      });
+      settleMergeIntent(operationId);
+      if (
+        requestEpoch !== epoch.current ||
+        requestConnection !== activeConnection.current
+      )
+        return;
+      const lifecycle = lifecycleOf(raw);
+      const value =
+        unwrapMergeLegacy<WorkflowResult>(raw) ?? (raw as WorkflowResult);
+      if (
+        lifecycle &&
+        lifecycle.state !== "legacy" &&
+        !mergeResolveSucceeded(lifecycle)
+      ) {
+        const remaining = mergeRemaining(lifecycle);
+        setMessage(
+          `${lifecycle.message}${
+            remaining.length
+              ? ` · ${t("files.still.unresolved.unproven")}: ${remaining.map((f) => f.depotPath).join(", ")}`
+              : ""
+          }`,
+        );
+        return;
+      }
+      setMessage(value.message);
+      await publishWorkflowResult(value, session.target, connectionKey);
+      onFinished?.(value);
+      if (detachedPage && isTauri()) {
+        void requestGuardedClose("window").catch(() => undefined);
+      }
+    } catch (cause) {
+      settleMergeIntent(operationId);
+      throw cause;
+    }
+  };
+
+  const save = async ({
+    andResolve = false,
+  }: { andResolve?: boolean } = {}) => {
     if (!session || busy || externalBusy) return;
+    if (editingChunkId !== undefined) {
+      const activeChunk = chunks.find((c) => c.id === editingChunkId);
+      if (activeChunk) commitInlineEdit(activeChunk);
+    }
     const requestEpoch = epoch.current;
     const requestConnection = connectionKey;
     setBusy(true);
@@ -762,6 +802,8 @@ export function ManualMergeEditor({
         operationId,
         targetKey: connectionKey,
       });
+      let savedValue: ManualMergeSaveResult | undefined;
+      let saveCommitted = false;
       try {
         const raw: unknown = await backend.confirmManualMergeSave({
           token: currentValidation.token!,
@@ -784,6 +826,8 @@ export function ManualMergeEditor({
         const committed = lifecycle
           ? mergeSaveCommitted(lifecycle)
           : value.outcome === "succeeded";
+        savedValue = value;
+        saveCommitted = committed;
         setSaveResult(
           committed
             ? value
@@ -812,6 +856,19 @@ export function ManualMergeEditor({
         settleMergeIntent(operationId);
         throw cause;
       }
+      if (andResolve && saveCommitted && savedValue?.resolveToken) {
+        if (
+          requestEpoch !== epoch.current ||
+          requestConnection !== activeConnection.current
+        )
+          return;
+        await executeResolveWithToken(
+          savedValue.resolveToken,
+          savedValue.resultDigest,
+          requestEpoch,
+          requestConnection,
+        );
+      }
     } catch (cause) {
       if (
         requestEpoch === epoch.current &&
@@ -833,54 +890,16 @@ export function ManualMergeEditor({
     if (!session || !saveResult?.resolveToken || busy || externalBusy) return;
     const requestEpoch = epoch.current;
     const requestConnection = connectionKey;
-    const operationId = crypto.randomUUID();
-    beginMergeIntent({
-      kind: "manualMergeResolve",
-      operationId,
-      targetKey: connectionKey,
-    });
     setBusy(true);
     setMessage("");
     try {
-      const raw: unknown = await backend.confirmManualMergeResolve({
-        token: saveResult.resolveToken,
-        sessionId: session.sessionId,
-        resultDigest: saveResult.resultDigest,
-        acknowledge: true,
-        operationId,
-      });
-      settleMergeIntent(operationId);
-      if (
-        requestEpoch !== epoch.current ||
-        requestConnection !== activeConnection.current
-      )
-        return;
-      const lifecycle = lifecycleOf(raw);
-      const value =
-        unwrapMergeLegacy<WorkflowResult>(raw) ?? (raw as WorkflowResult);
-      if (
-        lifecycle &&
-        lifecycle.state !== "legacy" &&
-        !mergeResolveSucceeded(lifecycle)
-      ) {
-        const remaining = mergeRemaining(lifecycle);
-        setMessage(
-          `${lifecycle.message}${
-            remaining.length
-              ? ` · ${t("files.still.unresolved.unproven")}: ${remaining.map((f) => f.depotPath).join(", ")}`
-              : ""
-          }`,
-        );
-        return;
-      }
-      setMessage(value.message);
-      await publishWorkflowResult(value, session.target, connectionKey);
-      onFinished?.(value);
-      if (detachedPage && isTauri()) {
-        void requestGuardedClose("window").catch(() => undefined);
-      }
+      await executeResolveWithToken(
+        saveResult.resolveToken,
+        saveResult.resultDigest,
+        requestEpoch,
+        requestConnection,
+      );
     } catch (cause) {
-      settleMergeIntent(operationId);
       if (
         requestEpoch === epoch.current &&
         requestConnection === activeConnection.current
@@ -893,6 +912,14 @@ export function ManualMergeEditor({
       )
         setBusy(false);
     }
+  };
+
+  const saveAndResolve = async () => {
+    if (saveResult?.resolveToken) {
+      await resolve();
+      return;
+    }
+    await save({ andResolve: true });
   };
 
   const runExternalMergeTool = async () => {
@@ -912,7 +939,7 @@ export function ManualMergeEditor({
       )
         return;
       if (value.status === "completed" && value.result !== undefined) {
-        commit(value.result);
+        commit(value.result, true);
         setExternalNotice({ text: copy.externalMergeCompleted, error: false });
       } else if (value.status === "unchanged") {
         setExternalNotice({ text: copy.externalMergeUnchanged, error: false });
@@ -955,6 +982,33 @@ export function ManualMergeEditor({
     }
   };
 
+  // Compute proportional markers for the right-side MergeChangeMap
+  const changeMapMarks = useMemo(() => {
+    let totalRows = 0;
+    const items: Array<{
+      chunkId: number;
+      startRow: number;
+      rowCount: number;
+      tone: "danger" | "warning" | "success" | null;
+    }> = [];
+    for (const chunk of chunks) {
+      const state = normalizeChunkState(chunk, decisions[chunk.id]);
+      const tLen = splitDisplayLines(chunk.theirs).length;
+      const yLen = splitDisplayLines(chunk.yours).length;
+      const mLen = mergedDisplayLinesForChunk(chunk, state).lines.length;
+      const rows = Math.max(tLen, yLen, mLen, 1);
+      const badge = badgeInfoForChunk(chunk, state);
+      items.push({
+        chunkId: chunk.id,
+        startRow: totalRows,
+        rowCount: rows,
+        tone: badge?.tone ?? null,
+      });
+      totalRows += rows;
+    }
+    return { totalRows: Math.max(1, totalRows), items };
+  }, [chunks, decisions]);
+
   if (!session)
     return (
       <DialogNotice error={!!message}>
@@ -962,11 +1016,57 @@ export function ManualMergeEditor({
       </DialogNotice>
     );
 
+  const fileName =
+    session.localPath.split(/[\\/]/).pop() ??
+    session.depotPath.split("/").pop() ??
+    session.depotPath;
+  const isDirty = savedBaseline !== undefined && result !== savedBaseline;
+  const selectedState = selectedChunk
+    ? normalizeChunkState(selectedChunk, decisions[selectedChunk.id])
+    : undefined;
+  const selectedStatus =
+    selectedChunk && selectedState
+      ? statusTextForChunk(selectedChunk, selectedState)
+      : undefined;
+  const selectedConflictOrder =
+    selectedChunk?.kind === "conflict"
+      ? conflictChunks.findIndex((c) => c.id === selectedChunk.id) + 1
+      : 0;
+
   return (
     <section
-      className="manual-merge"
+      className={`manual-merge ${showBase ? "has-base-col" : ""}`}
       aria-label={t("files.manual.merge.editor")}
+      onKeyDown={(event) => {
+        if (editingChunkId !== undefined) return;
+        if (event.altKey && event.key === "ArrowDown") {
+          event.preventDefault();
+          if (conflicts.length > 0 && blockIndex < conflicts.length - 1) {
+            navigateBlock(blockIndex + 1);
+          } else if (activeChangeIndex < changeChunks.length - 1) {
+            navigateChange(activeChangeIndex + 1);
+          }
+        } else if (event.altKey && event.key === "ArrowUp") {
+          event.preventDefault();
+          if (conflicts.length > 0 && blockIndex > 0) {
+            navigateBlock(blockIndex - 1);
+          } else if (activeChangeIndex > 0) {
+            navigateChange(activeChangeIndex - 1);
+          }
+        } else if (
+          event.altKey &&
+          event.key === "ArrowRight" &&
+          selectedChunk
+        ) {
+          event.preventDefault();
+          handleGutterClick(selectedChunk, "theirs", event.shiftKey);
+        } else if (event.altKey && event.key === "ArrowLeft" && selectedChunk) {
+          event.preventDefault();
+          handleGutterClick(selectedChunk, "yours", event.shiftKey);
+        }
+      }}
     >
+      {/* Layer 1: DeltaView-style Top Toolbar with Status Chip & Navigation */}
       <div className="manual-merge-toolbar">
         {onBack && (
           <button
@@ -978,13 +1078,40 @@ export function ManualMergeEditor({
             ← {t("files.back.to.resolve.summary")}
           </button>
         )}
-        <div className="merge-tool-group">
+
+        <div className="merge-title-cluster">
+          <GitMerge size={15} className="merge-title-icon" aria-hidden="true" />
+          <strong className="merge-file-title" title={session.localPath}>
+            {fileName}
+          </strong>
           <span
             role="status"
             className={`merge-conflict-pill ${conflicts.length > 0 ? "is-danger" : "is-clean"}`}
           >
-            {t("files.unresolved")}: {conflicts.length}
+            {conflicts.length > 0 ? (
+              <AlertTriangle size={13} aria-hidden="true" />
+            ) : (
+              <CheckCircle2 size={13} aria-hidden="true" />
+            )}
+            <span>
+              {t("files.unresolved")}: {conflicts.length}
+            </span>
           </span>
+          {autoMergedCount > 0 && (
+            <span className="merge-auto-note">
+              {tFor(locale, "files.merge.auto.merged.note", {
+                p1: autoMergedCount,
+              })}
+            </span>
+          )}
+          {isDirty && (
+            <span className="merge-unsaved-indicator">
+              {t("files.merge.unsaved")}
+            </span>
+          )}
+        </div>
+
+        <div className="merge-tool-group">
           <button
             type="button"
             className="merge-icon-btn"
@@ -1034,27 +1161,6 @@ export function ManualMergeEditor({
               onClick={() => navigateChange(activeChangeIndex + 1)}
             >
               <ArrowDown size={14} />
-            </button>
-          </div>
-        )}
-
-        {conflictChunks.length > 0 && (
-          <div className="merge-tool-group">
-            <button
-              type="button"
-              className="merge-pill-btn is-theirs"
-              disabled={busy || externalBusy || conflicts.length === 0}
-              onClick={() => acceptAllConflicts("theirs")}
-            >
-              {t("files.accept.all.theirs")}
-            </button>
-            <button
-              type="button"
-              className="merge-pill-btn is-yours"
-              disabled={busy || externalBusy || conflicts.length === 0}
-              onClick={() => acceptAllConflicts("yours")}
-            >
-              {t("files.accept.all.yours")}
             </button>
           </div>
         )}
@@ -1117,12 +1223,15 @@ export function ManualMergeEditor({
           >
             <UnfoldVertical size={14} />
           </button>
-          <label className="manual-merge-toggle">
+          <label
+            className={`manual-merge-toggle ${showBase ? "is-active" : ""}`}
+          >
             <input
               type="checkbox"
               checked={showBase}
               onChange={(event) => setShowBase(event.target.checked)}
             />
+            <GitFork size={12} aria-hidden="true" />
             Base
           </label>
           <button
@@ -1150,65 +1259,232 @@ export function ManualMergeEditor({
         </div>
       </div>
 
-      <div className="manual-merge-workbench">
-        <div className="manual-merge-top-pane">
-          <div className="manual-merge-pane-headers">
-            <div className="manual-merge-pane-title is-theirs">
-              <span className="merge-side-pill is-theirs">Theirs</span>
-              <strong>{t("files.source.depot.2")}</strong>
-              <span>
-                {session.theirsSource.depotPath}#{session.theirsSource.revision}
-              </span>
-            </div>
-            <div className="manual-merge-pane-title is-yours">
-              <span className="merge-side-pill is-yours">Yours</span>
-              <strong>{t("files.target.local.2")}</strong>
-              <span>{session.localPath}</span>
-              <small className="merge-meta-tag">
-                {session.encoding}
-                {session.hadBom ? "+BOM" : ""} · {session.lineEnding}
-                {session.mergeEngine ? ` · ${session.mergeEngine}` : ""}
-              </small>
-            </div>
+      {/* Layer 2: DeltaView-style Contextual _ChunkBar for the Selected Chunk */}
+      {selectedChunk && selectedState && selectedStatus && (
+        <div className="manual-merge-chunk-bar">
+          <div className="merge-chunk-bar-status">
+            {selectedStatus.tone === "danger" ? (
+              <AlertTriangle
+                size={14}
+                className="chunk-status-icon is-danger"
+                aria-hidden="true"
+              />
+            ) : (
+              <CheckCircle2
+                size={14}
+                className={`chunk-status-icon is-${selectedStatus.tone}`}
+                aria-hidden="true"
+              />
+            )}
+            <strong className="chunk-bar-ordinal">
+              {selectedChunk.kind === "conflict"
+                ? tFor(locale, "files.merge.conflict.tag", {
+                    p1: selectedConflictOrder,
+                  })
+                : selectedChunk.kind === "theirs"
+                  ? t("files.merge.auto.theirs")
+                  : selectedChunk.kind === "yours"
+                    ? t("files.merge.auto.yours")
+                    : selectedChunk.kind === "both"
+                      ? t("files.merge.auto.both")
+                      : `Chunk #${selectedChunk.id}`}
+            </strong>
+            <span className="chunk-bar-sep">·</span>
+            <span className={`chunk-bar-state is-${selectedStatus.tone}`}>
+              {selectedStatus.text}
+            </span>
           </div>
-          <div
-            ref={topScrollRef}
-            className="manual-merge-chunks-scroll"
-            onWheel={() => armScrollDriver("top")}
-            onPointerDown={() => armScrollDriver("top")}
-            onScroll={handleTopScroll}
+
+          <div className="merge-chunk-bar-actions">
+            {selectedChunk.kind !== "common" && (
+              <>
+                <button
+                  type="button"
+                  className={`merge-bar-action-btn is-theirs ${
+                    selectedState.decision === "theirs" ? "is-active" : ""
+                  }`}
+                  disabled={busy || externalBusy}
+                  onClick={() => applyChunkDecision(selectedChunk, "theirs")}
+                >
+                  <ArrowRight size={13} aria-hidden="true" />
+                  <span>{t("files.merge.use.theirs")}</span>
+                  <kbd className="merge-keycap">Alt+→</kbd>
+                </button>
+                <button
+                  type="button"
+                  className={`merge-bar-action-btn is-yours ${
+                    selectedState.decision === "yours" ? "is-active" : ""
+                  }`}
+                  disabled={busy || externalBusy}
+                  onClick={() => applyChunkDecision(selectedChunk, "yours")}
+                >
+                  <ArrowLeft size={13} aria-hidden="true" />
+                  <span>{t("files.merge.use.yours")}</span>
+                  <kbd className="merge-keycap">Alt+←</kbd>
+                </button>
+                <button
+                  type="button"
+                  className={`merge-bar-action-btn ${
+                    selectedState.decision === "theirsYours" ? "is-active" : ""
+                  }`}
+                  disabled={busy || externalBusy}
+                  onClick={() =>
+                    applyChunkDecision(selectedChunk, "theirsYours")
+                  }
+                >
+                  <span>{t("files.merge.use.theirs.yours")}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`merge-bar-action-btn ${
+                    selectedState.decision === "yoursTheirs" ? "is-active" : ""
+                  }`}
+                  disabled={busy || externalBusy}
+                  onClick={() =>
+                    applyChunkDecision(selectedChunk, "yoursTheirs")
+                  }
+                >
+                  <span>{t("files.merge.use.yours.theirs")}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`merge-bar-action-btn ${
+                    selectedState.decision === "base" ? "is-active" : ""
+                  }`}
+                  disabled={busy || externalBusy}
+                  onClick={() => applyChunkDecision(selectedChunk, "base")}
+                >
+                  <GitFork size={12} aria-hidden="true" />
+                  <span>{t("files.merge.use.base")}</span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={`merge-bar-action-btn ${
+                editingChunkId === selectedChunk.id ||
+                selectedState.decision === "edited"
+                  ? "is-active"
+                  : ""
+              }`}
+              disabled={busy || externalBusy}
+              onClick={() => startInlineEdit(selectedChunk)}
+            >
+              <Pencil size={12} aria-hidden="true" />
+              <span>{t("files.merge.edit.chunk")}</span>
+            </button>
+            {(selectedState.userChosen ||
+              selectedState.decision === "edited") && (
+              <button
+                type="button"
+                className="merge-bar-action-btn is-reset"
+                disabled={busy || externalBusy}
+                onClick={() =>
+                  applyChunkDecision(
+                    selectedChunk,
+                    defaultDecisionForChunk(selectedChunk),
+                  )
+                }
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                <span>{t("files.merge.reset.conflict")}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Layer 3: DeltaView-style Slim Column Headers (Theirs | Merged | Yours) */}
+      <div className="manual-merge-pane-headers">
+        {showBase && (
+          <div className="manual-merge-pane-title is-base">
+            <span className="merge-side-pill is-base">BASE</span>
+            <span
+              title={`${session.baseSource.depotPath}#${session.baseSource.revision}`}
+            >
+              {session.baseSource.depotPath}#{session.baseSource.revision}
+            </span>
+          </div>
+        )}
+        <div className="manual-merge-pane-title is-theirs">
+          <span className="merge-side-pill is-theirs">THEIRS</span>
+          <strong>{t("files.source.depot.2")}</strong>
+          <span
+            title={`${session.theirsSource.depotPath}#${session.theirsSource.revision}`}
           >
+            {session.theirsSource.depotPath}#{session.theirsSource.revision}
+          </span>
+        </div>
+        <div className="manual-merge-header-gutter" aria-hidden="true" />
+        <div className="manual-merge-pane-title is-merged">
+          <span className="merge-side-pill is-merged">MERGED</span>
+          <span title={session.localPath}>→ {session.localPath}</span>
+          {manualOverride && (
+            <small className="manual-merge-manual-badge">
+              {t("files.merge.manual.edited")}
+            </small>
+          )}
+          <small className="merge-meta-tag">
+            {session.encoding}
+            {session.hadBom ? "+BOM" : ""} · {session.lineEnding}
+            {session.mergeEngine ? ` · ${session.mergeEngine}` : ""}
+          </small>
+        </div>
+        <div className="manual-merge-header-gutter" aria-hidden="true" />
+        <div className="manual-merge-pane-title is-yours">
+          <span className="merge-side-pill is-yours">YOURS</span>
+          <strong>{t("files.target.local.2")}</strong>
+          <span title={session.localPath}>{session.localPath}</span>
+        </div>
+        <div className="manual-merge-header-map-spacer" aria-hidden="true" />
+      </div>
+
+      {/* Layer 4: Unified Three-Way Aligned Rows + 30px Center Gutters + ChangeMap */}
+      <div className="manual-merge-workbench">
+        <div className="manual-merge-main-area">
+          <div ref={topScrollRef} className="manual-merge-chunks-scroll">
             {chunks.map((chunk) => {
               const tLines = splitDisplayLines(chunk.theirs);
               const yLines = splitDisplayLines(chunk.yours);
               const bLines = splitDisplayLines(chunk.base);
-              const rowCount = Math.max(tLines.length, yLines.length, 1);
+              const {
+                lines: mLines,
+                isPlaceholder,
+                state,
+              } = mergedDisplayLinesForChunk(chunk, decisions[chunk.id]);
+              const decision = state.decision;
+              const isEditingThisChunk = editingChunkId === chunk.id;
+              const editorLineCount = isEditingThisChunk
+                ? Math.max(1, editingDraft.split("\n").length)
+                : 0;
+              const rowCount = Math.max(
+                tLines.length,
+                yLines.length,
+                isEditingThisChunk ? editorLineCount : mLines.length,
+                showBase ? bLines.length : 0,
+                1,
+              );
               const conflictOrder =
                 chunk.kind === "conflict"
                   ? conflictChunks.findIndex((c) => c.id === chunk.id) + 1
                   : 0;
-              const decision =
-                decisions[chunk.id] ?? defaultDecisionForChunk(chunk);
               const isConflict = chunk.kind === "conflict";
               const isAutoDiff =
                 chunk.kind === "theirs" ||
                 chunk.kind === "yours" ||
                 chunk.kind === "both";
+              const isChange = isConflict || isAutoDiff;
               const withIntraDiff = isConflict || isAutoDiff;
               const isExpanded =
                 expandAllContext || Boolean(expandedChunks[chunk.id]);
               const commonSlice =
-                chunk.kind === "common"
+                chunk.kind === "common" && !isEditingThisChunk
                   ? sliceCommonChunkIndices(rowCount, isExpanded)
                   : undefined;
               const chunkRange = rangeByChunkId.get(chunk.id);
-              const resultLineForRow = (rowIdx: number) => {
-                if (!chunkRange) return undefined;
-                return (
-                  chunkRange.startLine +
-                  Math.min(rowIdx, Math.max(0, chunkRange.lineCount - 1))
-                );
-              };
+              const badge = badgeInfoForChunk(chunk, state);
+              const isSelected = selectedChunk?.id === chunk.id;
+
               const leftSelected =
                 decision === "theirs" ||
                 decision === "theirsYours" ||
@@ -1220,15 +1496,179 @@ export function ManualMergeEditor({
                 decision === "yoursTheirs" ||
                 decision === "both";
 
+              const showLeftGutterBtn =
+                isChange &&
+                !isEditingThisChunk &&
+                sideDiffersFromMerged(mLines, isPlaceholder, tLines);
+              const showRightGutterBtn =
+                isChange &&
+                !isEditingThisChunk &&
+                sideDiffersFromMerged(mLines, isPlaceholder, yLines);
+
+              const renderAlignedRow = (rowIdx: number) => {
+                const bLine = bLines[rowIdx];
+                const tLine = tLines[rowIdx];
+                const yLine = yLines[rowIdx];
+                const mLine = mLines[rowIdx];
+                const intra = withIntraDiff
+                  ? computeIntraLineDiffRanges(tLine, yLine)
+                  : { left: [], right: [] };
+                const bNum =
+                  bLine !== undefined ? chunk.baseRange[0] + rowIdx : "";
+                const tNum =
+                  tLine !== undefined ? chunk.theirsRange[0] + rowIdx : "";
+                const yNum =
+                  yLine !== undefined ? chunk.yoursRange[0] + rowIdx : "";
+                const mNum =
+                  !isPlaceholder && mLine !== undefined && chunkRange
+                    ? chunkRange.startLine + rowIdx + 1
+                    : "";
+                const isFirstRow = rowIdx === 0;
+                const stripeClass =
+                  decision === "unresolved"
+                    ? "is-danger"
+                    : decision === "edited" ||
+                        state.userChosen ||
+                        chunk.kind === "conflict"
+                      ? "is-success"
+                      : isChange
+                        ? "is-warning"
+                        : "";
+
+                const mergedHint =
+                  isFirstRow && mLines.length === 0
+                    ? isPlaceholder
+                      ? t("files.merge.placeholder.unresolved")
+                      : isChange || decision === "edited"
+                        ? t("files.merge.placeholder.removed")
+                        : undefined
+                    : undefined;
+
+                return (
+                  <div
+                    key={rowIdx}
+                    className="manual-merge-aligned-row"
+                    data-result-line={
+                      chunkRange ? chunkRange.startLine + rowIdx : undefined
+                    }
+                  >
+                    {showBase && (
+                      <div
+                        className={`manual-merge-cell is-base ${
+                          bLine === undefined ? "is-pad" : ""
+                        }`}
+                      >
+                        <span className="manual-merge-lineno">{bNum}</span>
+                        <span className="manual-merge-code">
+                          {renderTokens(bLine)}
+                        </span>
+                      </div>
+                    )}
+
+                    <div
+                      className={`manual-merge-cell is-theirs ${
+                        tLine === undefined ? "is-pad" : ""
+                      }`}
+                    >
+                      <span className="manual-merge-lineno">{tNum}</span>
+                      <span className="manual-merge-code">
+                        {renderTokens(tLine, intra.left, "is-theirs")}
+                      </span>
+                    </div>
+
+                    <div className="manual-merge-gutter is-left">
+                      {isFirstRow && showLeftGutterBtn && (
+                        <button
+                          type="button"
+                          className="merge-gutter-arrow"
+                          disabled={busy || externalBusy}
+                          title={t("files.merge.gutter.take.theirs")}
+                          aria-label={t("files.merge.gutter.take.theirs")}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleGutterClick(chunk, "theirs", event.shiftKey);
+                          }}
+                        >
+                          <ArrowRight size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div
+                      className={`manual-merge-cell is-merged ${
+                        mLine === undefined && !mergedHint ? "is-pad" : ""
+                      } ${isPlaceholder ? "is-placeholder" : ""} ${
+                        stripeClass ? `tone-${stripeClass}` : ""
+                      }`}
+                      onDoubleClick={() => startInlineEdit(chunk)}
+                    >
+                      <span
+                        className={`merge-cell-stripe ${stripeClass}`}
+                        aria-hidden="true"
+                      />
+                      <span className="manual-merge-lineno">{mNum}</span>
+                      <span className="manual-merge-code">
+                        {mLine !== undefined ? (
+                          renderTokens(mLine)
+                        ) : mergedHint ? (
+                          <span className="merge-placeholder-hint">
+                            {mergedHint}
+                          </span>
+                        ) : null}
+                      </span>
+                      {isFirstRow && badge && (
+                        <span
+                          className={`merge-resolution-badge is-${badge.tone}`}
+                        >
+                          {badge.label}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="manual-merge-gutter is-right">
+                      {isFirstRow && showRightGutterBtn && (
+                        <button
+                          type="button"
+                          className="merge-gutter-arrow"
+                          disabled={busy || externalBusy}
+                          title={t("files.merge.gutter.take.yours")}
+                          aria-label={t("files.merge.gutter.take.yours")}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleGutterClick(chunk, "yours", event.shiftKey);
+                          }}
+                        >
+                          <ArrowLeft size={13} />
+                        </button>
+                      )}
+                    </div>
+
+                    <div
+                      className={`manual-merge-cell is-yours ${
+                        yLine === undefined ? "is-pad" : ""
+                      }`}
+                    >
+                      <span className="manual-merge-lineno">{yNum}</span>
+                      <span className="manual-merge-code">
+                        {renderTokens(yLine, intra.right, "is-yours")}
+                      </span>
+                    </div>
+                  </div>
+                );
+              };
+
               return (
                 <div
                   key={chunk.id}
                   ref={(node) => {
                     chunkRefs.current[chunk.id] = node;
                   }}
-                  className={`manual-merge-chunk is-${chunk.kind} decision-${decision}`}
+                  className={`manual-merge-chunk is-${chunk.kind} decision-${decision} ${
+                    isSelected ? "is-selected" : ""
+                  } ${isEditingThisChunk ? "is-editing" : ""}`}
                   data-chunk-id={chunk.id}
                   data-chunk-kind={chunk.kind}
+                  onClick={() => setSelectedChunkId(chunk.id)}
                 >
                   {(isConflict || isAutoDiff) && (
                     <div className="manual-merge-split-bar">
@@ -1248,7 +1688,10 @@ export function ManualMergeEditor({
                           type="button"
                           className={`merge-side-accept is-theirs ${leftSelected ? "is-active" : ""}`}
                           disabled={busy || externalBusy}
-                          onClick={() => applyChunkDecision(chunk, "theirs")}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            applyChunkDecision(chunk, "theirs");
+                          }}
                         >
                           <span className="merge-check-box">
                             {leftSelected && <Check size={11} />}
@@ -1263,9 +1706,10 @@ export function ManualMergeEditor({
                             decision === "theirsYours" ? "is-active" : ""
                           }`}
                           disabled={busy || externalBusy}
-                          onClick={() =>
-                            applyChunkDecision(chunk, "theirsYours")
-                          }
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            applyChunkDecision(chunk, "theirsYours");
+                          }}
                         >
                           {t("files.merge.use.theirs.yours")}
                         </button>
@@ -1275,32 +1719,71 @@ export function ManualMergeEditor({
                             decision === "yoursTheirs" ? "is-active" : ""
                           }`}
                           disabled={busy || externalBusy}
-                          onClick={() =>
-                            applyChunkDecision(chunk, "yoursTheirs")
-                          }
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            applyChunkDecision(chunk, "yoursTheirs");
+                          }}
                         >
                           {t("files.merge.use.yours.theirs")}
                         </button>
-                        {isConflict && decision !== "unresolved" && (
+                        <button
+                          type="button"
+                          className={`merge-combo-chip ${
+                            decision === "base" ? "is-active" : ""
+                          }`}
+                          disabled={busy || externalBusy}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            applyChunkDecision(chunk, "base");
+                          }}
+                        >
+                          Base
+                        </button>
+                        <button
+                          type="button"
+                          className={`merge-combo-chip ${
+                            isEditingThisChunk || decision === "edited"
+                              ? "is-active"
+                              : ""
+                          }`}
+                          disabled={busy || externalBusy}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            startInlineEdit(chunk);
+                          }}
+                        >
+                          <Pencil size={10} />
+                          {t("files.merge.edit.chunk")}
+                        </button>
+                        {(isConflict && decision !== "unresolved") ||
+                        decision === "edited" ||
+                        state.userChosen ? (
                           <button
                             type="button"
                             className="merge-combo-chip is-reset"
                             disabled={busy || externalBusy}
-                            onClick={() =>
-                              applyChunkDecision(chunk, "unresolved")
-                            }
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              applyChunkDecision(
+                                chunk,
+                                defaultDecisionForChunk(chunk),
+                              );
+                            }}
                           >
                             <RotateCcw size={11} />
                             {t("files.merge.reset.conflict")}
                           </button>
-                        )}
+                        ) : null}
                       </div>
                       <div className="merge-split-half is-yours">
                         <button
                           type="button"
                           className={`merge-side-accept is-yours ${rightSelected ? "is-active" : ""}`}
                           disabled={busy || externalBusy}
-                          onClick={() => applyChunkDecision(chunk, "yours")}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            applyChunkDecision(chunk, "yours");
+                          }}
                         >
                           <span className="merge-check-box">
                             {rightSelected && <Check size={11} />}
@@ -1310,116 +1793,220 @@ export function ManualMergeEditor({
                       </div>
                     </div>
                   )}
-                  {showBase && (isConflict || isAutoDiff) && (
-                    <div className="manual-merge-base-drawer">
-                      <strong>
-                        Base ({session.baseSource.depotPath}#
-                        {session.baseSource.revision} · L{chunk.baseRange[0]}
-                        {chunk.baseRange[1] > chunk.baseRange[0]
-                          ? `-${chunk.baseRange[1] - 1}`
-                          : ""}
-                        ):
-                      </strong>
-                      <pre>
-                        {bLines.length
-                          ? bLines.map((bLine, bIdx) => (
-                              <div key={bIdx}>
-                                {buildHighlightedSegments(bLine, []).map(
-                                  (seg, sIdx) => (
-                                    <span
-                                      key={sIdx}
-                                      className={
-                                        seg.syntax !== "plain"
-                                          ? `merge-tok-${seg.syntax}`
-                                          : undefined
-                                      }
-                                    >
-                                      {seg.text}
-                                    </span>
-                                  ),
-                                )}
+
+                  {isEditingThisChunk ? (
+                    <div className="merge-inline-editor-wrap">
+                      <div className="merge-inline-editor-grid">
+                        {showBase && (
+                          <div className="merge-inline-side-col is-base">
+                            {Array.from({ length: rowCount }, (_, rIdx) => (
+                              <div
+                                key={rIdx}
+                                className={`manual-merge-cell is-base ${
+                                  bLines[rIdx] === undefined ? "is-pad" : ""
+                                }`}
+                              >
+                                <span className="manual-merge-lineno">
+                                  {bLines[rIdx] !== undefined
+                                    ? chunk.baseRange[0] + rIdx
+                                    : ""}
+                                </span>
+                                <span className="manual-merge-code">
+                                  {renderTokens(bLines[rIdx])}
+                                </span>
                               </div>
-                            ))
-                          : "∅"}
-                      </pre>
+                            ))}
+                          </div>
+                        )}
+                        <div className="merge-inline-side-col is-theirs">
+                          {Array.from({ length: rowCount }, (_, rIdx) => (
+                            <div
+                              key={rIdx}
+                              className={`manual-merge-cell is-theirs ${
+                                tLines[rIdx] === undefined ? "is-pad" : ""
+                              }`}
+                            >
+                              <span className="manual-merge-lineno">
+                                {tLines[rIdx] !== undefined
+                                  ? chunk.theirsRange[0] + rIdx
+                                  : ""}
+                              </span>
+                              <span className="manual-merge-code">
+                                {renderTokens(tLines[rIdx])}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="manual-merge-gutter is-left" />
+                        <div className="merge-inline-center-col">
+                          <textarea
+                            ref={inlineEditorRef}
+                            className="merge-inline-chunk-textarea"
+                            aria-label={t("files.merge.edit.chunk")}
+                            value={editingDraft}
+                            spellCheck={false}
+                            style={{ minHeight: `${rowCount * 22}px` }}
+                            onChange={(event) =>
+                              setEditingDraft(event.target.value)
+                            }
+                            onKeyDown={(event) => {
+                              if (
+                                (event.ctrlKey || event.metaKey) &&
+                                event.key === "Enter"
+                              ) {
+                                event.preventDefault();
+                                commitInlineEdit(chunk);
+                              } else if (event.key === "Escape") {
+                                event.preventDefault();
+                                cancelInlineEdit();
+                              }
+                            }}
+                          />
+                        </div>
+                        <div className="manual-merge-gutter is-right" />
+                        <div className="merge-inline-side-col is-yours">
+                          {Array.from({ length: rowCount }, (_, rIdx) => (
+                            <div
+                              key={rIdx}
+                              className={`manual-merge-cell is-yours ${
+                                yLines[rIdx] === undefined ? "is-pad" : ""
+                              }`}
+                            >
+                              <span className="manual-merge-lineno">
+                                {yLines[rIdx] !== undefined
+                                  ? chunk.yoursRange[0] + rIdx
+                                  : ""}
+                              </span>
+                              <span className="manual-merge-code">
+                                {renderTokens(yLines[rIdx])}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="merge-inline-editor-bar">
+                        <Pencil size={13} aria-hidden="true" />
+                        <span>{t("files.merge.editing.hint")}</span>
+                        <div className="merge-inline-editor-btns">
+                          <button
+                            type="button"
+                            className="merge-pill-btn"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              cancelInlineEdit();
+                            }}
+                          >
+                            {t("files.merge.cancel")}
+                          </button>
+                          <button
+                            type="button"
+                            className="merge-primary-btn"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              commitInlineEdit(chunk);
+                            }}
+                          >
+                            {t("files.merge.apply")}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="manual-merge-chunk-rows">
+                      {commonSlice ? (
+                        <>
+                          {commonSlice.headIndices.map((rowIdx) =>
+                            renderAlignedRow(rowIdx),
+                          )}
+                          {commonSlice.hiddenCount > 0 && (
+                            <div className="manual-merge-fold-bar">
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setExpandedChunks((prev) => ({
+                                    ...prev,
+                                    [chunk.id]: true,
+                                  }));
+                                }}
+                              >
+                                {tFor(locale, "files.merge.expand.lines", {
+                                  p1: commonSlice.hiddenCount,
+                                })}
+                              </button>
+                            </div>
+                          )}
+                          {commonSlice.tailIndices.map((rowIdx) =>
+                            renderAlignedRow(rowIdx),
+                          )}
+                          {isExpanded && commonSlice.headIndices.length > 8 && (
+                            <div className="manual-merge-fold-bar">
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setExpandedChunks((prev) => ({
+                                    ...prev,
+                                    [chunk.id]: false,
+                                  }));
+                                }}
+                              >
+                                {t("files.merge.collapse.lines")}
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        Array.from({ length: rowCount }, (_, rowIdx) =>
+                          renderAlignedRow(rowIdx),
+                        )
+                      )}
                     </div>
                   )}
-                  <div className="manual-merge-chunk-rows">
-                    {commonSlice ? (
-                      <>
-                        {commonSlice.headIndices.map((rowIdx) =>
-                          renderAlignedMergeRow(
-                            chunk,
-                            rowIdx,
-                            tLines[rowIdx],
-                            yLines[rowIdx],
-                            false,
-                            resultLineForRow(rowIdx),
-                          ),
-                        )}
-                        {commonSlice.hiddenCount > 0 && (
-                          <div className="manual-merge-fold-bar">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedChunks((prev) => ({
-                                  ...prev,
-                                  [chunk.id]: true,
-                                }))
-                              }
-                            >
-                              {tFor(locale, "files.merge.expand.lines", {
-                                p1: commonSlice.hiddenCount,
-                              })}
-                            </button>
-                          </div>
-                        )}
-                        {commonSlice.tailIndices.map((rowIdx) =>
-                          renderAlignedMergeRow(
-                            chunk,
-                            rowIdx,
-                            tLines[rowIdx],
-                            yLines[rowIdx],
-                            false,
-                            resultLineForRow(rowIdx),
-                          ),
-                        )}
-                        {isExpanded && commonSlice.headIndices.length > 8 && (
-                          <div className="manual-merge-fold-bar">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedChunks((prev) => ({
-                                  ...prev,
-                                  [chunk.id]: false,
-                                }))
-                              }
-                            >
-                              {t("files.merge.collapse.lines")}
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      Array.from({ length: rowCount }, (_, rowIdx) =>
-                        renderAlignedMergeRow(
-                          chunk,
-                          rowIdx,
-                          tLines[rowIdx],
-                          yLines[rowIdx],
-                          withIntraDiff,
-                          resultLineForRow(rowIdx),
-                        ),
-                      )
-                    )}
-                  </div>
                 </div>
+              );
+            })}
+          </div>
+
+          {/* Right-edge DeltaView MergeChangeMap */}
+          <div className="manual-merge-changemap" aria-hidden="true">
+            {changeMapMarks.items.map((mark) => {
+              if (!mark.tone) return null;
+              const topPct = (mark.startRow / changeMapMarks.totalRows) * 100;
+              const heightPct = Math.max(
+                1.2,
+                (mark.rowCount / changeMapMarks.totalRows) * 100,
+              );
+              return (
+                <button
+                  key={mark.chunkId}
+                  type="button"
+                  tabIndex={-1}
+                  className={`merge-changemap-mark is-${mark.tone} ${
+                    selectedChunk?.id === mark.chunkId ? "is-active" : ""
+                  }`}
+                  style={{
+                    top: `${topPct}%`,
+                    height: `${heightPct}%`,
+                  }}
+                  onClick={() => {
+                    setSelectedChunkId(mark.chunkId);
+                    chunkRefs.current[mark.chunkId]?.scrollIntoView({
+                      block: "center",
+                    });
+                  }}
+                />
               );
             })}
           </div>
         </div>
 
-        <div className="manual-merge-bottom-pane">
+        {/* Optional / Test-Compatible Raw Result Preview Drawer */}
+        <div
+          className={`manual-merge-bottom-pane ${
+            showRawResult ? "is-open" : "is-collapsed"
+          }`}
+        >
           <div className="manual-merge-result-header">
             <strong>Result</strong>
             {manualOverride && (
@@ -1429,112 +2016,80 @@ export function ManualMergeEditor({
             )}
           </div>
           <div className="manual-merge-result-body">
-            <div
-              ref={resultGutterRef}
-              className="manual-merge-result-gutter"
-              aria-hidden="true"
-            >
-              {Array.from({ length: resultLineCount }, (_, idx) => {
-                const region = resultLineRegions.get(idx);
-                return (
-                  <div
-                    key={idx}
-                    className={
-                      region ? `result-gutter-line ${region.cls}` : undefined
-                    }
-                  >
-                    {idx + 1}
-                  </div>
-                );
-              })}
-            </div>
-            <div className="manual-merge-result-stack">
-              <pre
-                ref={resultHighlightRef}
-                className="manual-merge-result-highlight"
-                aria-hidden="true"
-              >
-                {resultLines.map((line, lIdx) => {
-                  const isMarker =
-                    line.startsWith("<<<<<<< P4DECK") ||
-                    line.startsWith("======= P4DECK") ||
-                    line.startsWith(">>>>>>> P4DECK");
-                  const region = resultLineRegions.get(lIdx);
-                  return (
-                    <div
-                      key={lIdx}
-                      className={`manual-merge-result-line ${
-                        isMarker ? "is-conflict-marker" : ""
-                      } ${region ? region.cls : ""}`}
-                    >
-                      {region?.tag && (
-                        <span className="result-region-tag">{region.tag}</span>
-                      )}
-                      {buildHighlightedSegments(line, []).map((seg, sIdx) => (
-                        <span
-                          key={sIdx}
-                          className={
-                            seg.syntax !== "plain"
-                              ? `merge-tok-${seg.syntax}`
-                              : undefined
-                          }
-                        >
-                          {seg.text}
-                        </span>
-                      ))}
-                      {"\n"}
-                    </div>
-                  );
-                })}
-              </pre>
-              <textarea
-                ref={textarea}
-                className="manual-merge-result-editor"
-                value={result}
-                aria-label="Result"
-                spellCheck={false}
-                readOnly={externalBusy}
-                onWheel={() => armScrollDriver("bottom")}
-                onPointerDown={() => armScrollDriver("bottom")}
-                onScroll={handleResultScroll}
-                onChange={(event) => commit(event.target.value, true)}
-                onKeyDown={(event) => {
-                  if (
-                    (event.ctrlKey || event.metaKey) &&
-                    event.key.toLowerCase() === "f"
-                  ) {
-                    event.preventDefault();
-                    (
-                      event.currentTarget
-                        .closest(".manual-merge")
-                        ?.querySelector("input") as HTMLInputElement | null
-                    )?.focus();
-                  }
-                  if (
-                    (event.ctrlKey || event.metaKey) &&
-                    event.key.toLowerCase() === "z"
-                  ) {
-                    event.preventDefault();
-                    if (event.shiftKey && historyIndex < history.length - 1)
-                      restoreHistoryStep(historyIndex + 1);
-                    else if (!event.shiftKey && historyIndex > 0)
-                      restoreHistoryStep(historyIndex - 1);
-                  }
-                  if (
-                    (event.ctrlKey || event.metaKey) &&
-                    event.key.toLowerCase() === "y"
-                  ) {
-                    event.preventDefault();
-                    if (historyIndex < history.length - 1)
-                      restoreHistoryStep(historyIndex + 1);
-                  }
-                }}
-              />
-            </div>
+            <textarea
+              ref={textarea}
+              className="manual-merge-result-editor"
+              value={result}
+              aria-label="Result"
+              spellCheck={false}
+              readOnly={externalBusy}
+              onChange={(event) => commit(event.target.value, true)}
+              onKeyDown={(event) => {
+                if (
+                  (event.ctrlKey || event.metaKey) &&
+                  event.key.toLowerCase() === "f"
+                ) {
+                  event.preventDefault();
+                  (
+                    event.currentTarget
+                      .closest(".manual-merge")
+                      ?.querySelector("input") as HTMLInputElement | null
+                  )?.focus();
+                }
+                if (
+                  (event.ctrlKey || event.metaKey) &&
+                  event.key.toLowerCase() === "z"
+                ) {
+                  event.preventDefault();
+                  if (event.shiftKey && historyIndex < history.length - 1)
+                    restoreHistoryStep(historyIndex + 1);
+                  else if (!event.shiftKey && historyIndex > 0)
+                    restoreHistoryStep(historyIndex - 1);
+                }
+                if (
+                  (event.ctrlKey || event.metaKey) &&
+                  event.key.toLowerCase() === "y"
+                ) {
+                  event.preventDefault();
+                  if (historyIndex < history.length - 1)
+                    restoreHistoryStep(historyIndex + 1);
+                }
+              }}
+            />
           </div>
         </div>
       </div>
+
+      {/* Layer 5: Bottom Status Bar & Primary Actions */}
       <div className="manual-merge-actions">
+        <button
+          type="button"
+          className={`merge-pill-btn ${showRawResult ? "is-active" : ""}`}
+          onClick={() => setShowRawResult((v) => !v)}
+        >
+          <Code2 size={13} aria-hidden="true" />
+          <span>{t("files.merge.toggle.raw.result")}</span>
+        </button>
+        {conflictChunks.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="merge-pill-btn is-theirs"
+              disabled={busy || externalBusy || conflicts.length === 0}
+              onClick={() => acceptAllConflicts("theirs")}
+            >
+              {t("files.accept.all.theirs")}
+            </button>
+            <button
+              type="button"
+              className="merge-pill-btn is-yours"
+              disabled={busy || externalBusy || conflicts.length === 0}
+              onClick={() => acceptAllConflicts("yours")}
+            >
+              {t("files.accept.all.yours")}
+            </button>
+          </>
+        )}
         <button
           className="merge-pill-btn"
           disabled={busy || externalBusy || !externalTool?.available}
@@ -1562,24 +2117,27 @@ export function ManualMergeEditor({
             {externalTool.reason}
           </span>
         )}
+        <div className="merge-actions-spacer" />
         <button
-          className="merge-primary-btn"
-          disabled={
-            busy || externalBusy || conflicts.length > 0 || !!saveResult
-          }
+          type="button"
+          className="merge-pill-btn"
+          disabled={busy || externalBusy || unresolvedCount > 0 || !!saveResult}
           onClick={() => void save()}
         >
           {t("files.confirm.atomic.save")}
         </button>
-        {saveResult?.resolveToken && (
-          <button
-            className="merge-primary-btn"
-            disabled={busy || externalBusy}
-            onClick={() => void resolve()}
-          >
-            {t("files.mark.resolved.and.verify")}
-          </button>
-        )}
+        <button
+          type="button"
+          className="merge-primary-btn"
+          disabled={
+            busy ||
+            externalBusy ||
+            (unresolvedCount > 0 && !saveResult?.resolveToken)
+          }
+          onClick={() => void saveAndResolve()}
+        >
+          {t("files.mark.resolved.and.verify")}
+        </button>
       </div>
       {externalNotice && (
         <DialogNotice error={externalNotice.error}>

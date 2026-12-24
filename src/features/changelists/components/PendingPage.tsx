@@ -1,4 +1,4 @@
-import { t as translate, useIsZh } from "../../../shared/i18n";
+import { t as translate, tFor, useIsZh } from "../../../shared/i18n";
 import {
   useRemovalActions,
   projectShelfChanges,
@@ -109,6 +109,7 @@ import type { PendingFile } from "../../../shared/contracts";
 import { filterPendingChanges } from "../pendingQueries";
 import { connectionPresentation } from "../../settings/connectionWizard";
 import { PageHeaderActionsContext } from "../../../app/docking/chrome";
+import { localizeBackendError } from "../../../shared/localizeError";
 type T = (typeof messages)[keyof typeof messages];
 const openedStates: Record<string, WorkspaceNode["state"]> = {
   add: "openedAdd",
@@ -126,6 +127,179 @@ const openedStates: Record<string, WorkspaceNode["state"]> = {
  */
 const withAdmissionHint = (text: string, _zh: boolean) =>
   `${text} ${translate("pending.release.write.blocks.under.tools")}`;
+
+const PENDING_FILE_ROW_HEIGHT = 30;
+const COMPACT_TABLE_MAX_HEIGHT = 180;
+const PRIMARY_TABLE_MIN_HEIGHT = 360;
+
+export interface PendingListAllocation {
+  openedMaxHeight: number;
+  shelfMaxHeight: number;
+  isActive: boolean;
+  isCompacted: boolean;
+}
+
+export function allocatePendingListHeights(
+  changes: readonly PendingChange[],
+  expanded: ReadonlySet<number>,
+  collapsedShelves: ReadonlySet<number>,
+  activeExpandedId: number | undefined,
+  listHeight: number,
+): Map<number, PendingListAllocation> {
+  const result = new Map<number, PendingListAllocation>();
+  const expandedChanges = changes.filter((change) => expanded.has(change.id));
+  if (!expandedChanges.length) return result;
+
+  const effectiveActiveId =
+    activeExpandedId !== undefined &&
+    expandedChanges.some((change) => change.id === activeExpandedId)
+      ? activeExpandedId
+      : ([...expanded]
+          .reverse()
+          .find((id) => expandedChanges.some((change) => change.id === id)) ??
+        expandedChanges[0].id);
+
+  if (listHeight <= 0 && expandedChanges.length === 1) {
+    result.set(expandedChanges[0].id, {
+      openedMaxHeight: Infinity,
+      shelfMaxHeight: Infinity,
+      isActive: true,
+      isCompacted: false,
+    });
+    return result;
+  }
+
+  const viewportHeight = listHeight > 0 ? listHeight : 960;
+  const collapsedCount = Math.max(0, changes.length - expandedChanges.length);
+  const reservedCollapsed = Math.min(collapsedCount, 3) * 54;
+
+  const items = expandedChanges.map((change) => {
+    const hasShelves = change.shelvedFiles.length > 0;
+    const shelvesOpen = hasShelves && !collapsedShelves.has(change.id);
+    const chrome = shelvesOpen ? 188 : 107 + (hasShelves ? 44 : 0);
+    const openedNeeded = Math.max(
+      PENDING_FILE_ROW_HEIGHT,
+      change.files.length * PENDING_FILE_ROW_HEIGHT,
+    );
+    const shelfNeeded = shelvesOpen
+      ? Math.max(
+          PENDING_FILE_ROW_HEIGHT,
+          change.shelvedFiles.length * PENDING_FILE_ROW_HEIGHT,
+        )
+      : 0;
+    return {
+      id: change.id,
+      isActive: change.id === effectiveActiveId,
+      shelvesOpen,
+      chrome,
+      openedNeeded,
+      shelfNeeded,
+      openedAlloc: COMPACT_TABLE_MAX_HEIGHT,
+      shelfAlloc: COMPACT_TABLE_MAX_HEIGHT,
+    };
+  });
+
+  const reservedChrome =
+    reservedCollapsed +
+    items.slice(0, 3).reduce((sum, item) => sum + item.chrome, 0);
+  const totalScrollBudget = Math.max(
+    PRIMARY_TABLE_MIN_HEIGHT,
+    viewportHeight - reservedChrome,
+  );
+
+  // Pass 1: Non-active expanded CLs take at most COMPACT_TABLE_MAX_HEIGHT (6 rows) initially,
+  // or less if they have fewer files.
+  const nonActiveItems = items.filter((item) => !item.isActive);
+  for (const item of nonActiveItems) {
+    item.openedAlloc = Math.min(item.openedNeeded, COMPACT_TABLE_MAX_HEIGHT);
+    item.shelfAlloc = item.shelvesOpen
+      ? Math.min(item.shelfNeeded, COMPACT_TABLE_MAX_HEIGHT)
+      : COMPACT_TABLE_MAX_HEIGHT;
+  }
+  const nonActiveReserved = nonActiveItems
+    .slice(0, 2)
+    .reduce(
+      (sum, item) =>
+        sum + item.openedAlloc + (item.shelvesOpen ? item.shelfAlloc : 0),
+      0,
+    );
+
+  // Pass 2: Active expanded CL gets the remaining scroll budget first.
+  const activeItem = items.find((item) => item.isActive) ?? items[0];
+  const activeBudget = Math.max(
+    PRIMARY_TABLE_MIN_HEIGHT,
+    totalScrollBudget - nonActiveReserved,
+  );
+  if (!activeItem.shelvesOpen) {
+    activeItem.openedAlloc = Math.min(activeItem.openedNeeded, activeBudget);
+    activeItem.shelfAlloc = PRIMARY_TABLE_MIN_HEIGHT;
+  } else {
+    const avail = Math.max(PRIMARY_TABLE_MIN_HEIGHT * 2, activeBudget);
+    const half = Math.floor(avail / 2);
+    if (activeItem.openedNeeded <= half) {
+      activeItem.openedAlloc = activeItem.openedNeeded;
+      activeItem.shelfAlloc = Math.min(
+        activeItem.shelfNeeded,
+        Math.max(PRIMARY_TABLE_MIN_HEIGHT, avail - activeItem.openedAlloc),
+      );
+    } else if (activeItem.shelfNeeded <= half) {
+      activeItem.shelfAlloc = activeItem.shelfNeeded;
+      activeItem.openedAlloc = Math.min(
+        activeItem.openedNeeded,
+        Math.max(PRIMARY_TABLE_MIN_HEIGHT, avail - activeItem.shelfAlloc),
+      );
+    } else {
+      activeItem.openedAlloc = Math.min(
+        activeItem.openedNeeded,
+        Math.max(PRIMARY_TABLE_MIN_HEIGHT, half),
+      );
+      activeItem.shelfAlloc = Math.min(
+        activeItem.shelfNeeded,
+        Math.max(PRIMARY_TABLE_MIN_HEIGHT, avail - activeItem.openedAlloc),
+      );
+    }
+  }
+
+  // Pass 3: If the active CL didn't need all the budget (e.g. Default only has a few files),
+  // water-fill the leftover height into any other expanded CLs that have more files.
+  const usedTotal = items.reduce(
+    (sum, item) =>
+      sum + item.openedAlloc + (item.shelvesOpen ? item.shelfAlloc : 0),
+    0,
+  );
+  let remaining = Math.max(0, totalScrollBudget - usedTotal);
+  for (const item of items) {
+    if (remaining <= 0) break;
+    if (item.openedAlloc < item.openedNeeded) {
+      const extra = Math.min(remaining, item.openedNeeded - item.openedAlloc);
+      item.openedAlloc += extra;
+      remaining -= extra;
+    }
+    if (
+      remaining > 0 &&
+      item.shelvesOpen &&
+      item.shelfAlloc < item.shelfNeeded
+    ) {
+      const extra = Math.min(remaining, item.shelfNeeded - item.shelfAlloc);
+      item.shelfAlloc += extra;
+      remaining -= extra;
+    }
+  }
+  if (remaining > 0) activeItem.openedAlloc += remaining;
+
+  for (const item of items) {
+    const isCompacted =
+      item.openedAlloc < item.openedNeeded ||
+      (item.shelvesOpen && item.shelfAlloc < item.shelfNeeded);
+    result.set(item.id, {
+      openedMaxHeight: item.openedAlloc,
+      shelfMaxHeight: item.shelfAlloc,
+      isActive: item.isActive,
+      isCompacted,
+    });
+  }
+  return result;
+}
 
 /** Unshelve runs immediately into the current workspace/default CL: no dialog, no FE preflight. */
 function DirectUnshelve({
@@ -309,6 +483,8 @@ export function PendingPage({
       path: string,
       gesture = {},
     ) => {
+      if (rows[0]?.originalChangeId !== undefined)
+        setActiveExpandedId(rows[0].originalChangeId);
       const next = selectOpenedFile(
         openedRef.current,
         connectionKey,
@@ -689,6 +865,7 @@ export function PendingPage({
     );
   const [, setNotice] = useState("");
   const [expanded, setExpanded] = useState<Set<number>>(new Set([31821]));
+  const [activeExpandedId, setActiveExpandedId] = useState<number>();
   const [collapsedShelves, setCollapsedShelves] = useState<Set<number>>(
     new Set(),
   );
@@ -700,7 +877,10 @@ export function PendingPage({
           a.request.target.kind === "new" && a.receipt?.targetChangeId != null,
       )
       .map((a) => a.receipt!.targetChangeId!);
-    if (ids.length) setExpanded((value) => new Set([...value, ...ids]));
+    if (ids.length) {
+      setExpanded((value) => new Set([...value, ...ids]));
+      setActiveExpandedId(ids.at(-1));
+    }
     setOpenedSelection((value) => {
       if (value.scope !== connectionKey) return value;
       const files = value.files.map((file) => {
@@ -730,6 +910,7 @@ export function PendingPage({
   useEffect(() => writePendingFilterState({ keyword, sort }), [keyword, sort]);
   useEffect(() => {
     setExpanded(new Set());
+    setActiveExpandedId(undefined);
     setCollapsedShelves(new Set());
     setOptimisticDeleted(new Set());
     setDrag(undefined);
@@ -746,6 +927,7 @@ export function PendingPage({
     }
     handledNavigation.current = navigation.nonce;
     setExpanded((value) => new Set([...value, navigation.changeId]));
+    setActiveExpandedId(navigation.changeId);
     surface.current
       ?.querySelector<HTMLElement>(
         `[data-pending-change="${navigation.changeId}"]`,
@@ -772,6 +954,18 @@ export function PendingPage({
     (change) => String(change.id),
     connectionKey,
   );
+  const [listHeight, setListHeight] = useState(0);
+  const listAllocations = useMemo(
+    () =>
+      allocatePendingListHeights(
+        changes,
+        expanded,
+        collapsedShelves,
+        activeExpandedId,
+        listHeight,
+      ),
+    [changes, expanded, collapsedShelves, activeExpandedId, listHeight],
+  );
   const rowVirtualizer = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     count: changes.length,
     getScrollElement: () => list.current,
@@ -787,10 +981,29 @@ export function PendingPage({
       ),
   });
   useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    const update = () => {
+      const next = element.clientHeight;
+      setListHeight((previous) => (previous === next ? previous : next));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
     list.current
       ?.querySelectorAll<HTMLDivElement>(".pending-change-virtual-row")
       .forEach((element) => rowVirtualizer.measureElement(element));
-  }, [rowVirtualizer, changes, expanded, collapsedShelves]);
+  }, [
+    rowVirtualizer,
+    changes,
+    expanded,
+    collapsedShelves,
+    activeExpandedId,
+    listHeight,
+  ]);
   const measuredRows = rowVirtualizer.getVirtualItems();
   const virtualRows: VirtualItem[] = measuredRows.length
     ? measuredRows
@@ -992,12 +1205,14 @@ export function PendingPage({
             change.jobs.length
           ? translate("pending.changelist.contains.files.shelves.or.jobs")
           : undefined;
-  const toggle = (id: number) =>
+  const toggle = (id: number) => {
+    if (!expanded.has(id)) setActiveExpandedId(id);
     setExpanded((value) => {
       const next = new Set(value);
       next.has(id) ? next.delete(id) : next.add(id);
       return next;
     });
+  };
   const moveFocus = (
     change: PendingChange,
     event: KeyboardEvent<HTMLElement>,
@@ -1401,7 +1616,7 @@ export function PendingPage({
               </button>
             </>
           ) : (
-            error
+            localizeBackendError(error, zh)
           )}
         </div>
       )}
@@ -1560,6 +1775,10 @@ export function PendingPage({
                   }
                 : undefined;
             };
+            const isExpanded = expanded.has(change.id);
+            const allocation = listAllocations.get(change.id);
+            const openedMaxHeight = allocation?.openedMaxHeight ?? 360;
+            const shelfMaxHeight = allocation?.shelfMaxHeight ?? 360;
             return (
               <div
                 key={change.id}
@@ -1611,8 +1830,19 @@ export function PendingPage({
                     }}
                     onClick={(event) => {
                       selection.select(change, event);
-
-                      toggle(change.id);
+                      const clickedChevron = (
+                        event.target as Element | null
+                      )?.closest?.("[data-pending-chevron]");
+                      if (
+                        isExpanded &&
+                        !allocation?.isActive &&
+                        allocation?.isCompacted &&
+                        !clickedChevron
+                      ) {
+                        setActiveExpandedId(change.id);
+                      } else {
+                        toggle(change.id);
+                      }
                       focus({
                         type: "pending",
                         id: change.id,
@@ -1621,6 +1851,7 @@ export function PendingPage({
                     }}
                   >
                     <ChevronDown
+                      data-pending-chevron
                       size={15}
                       className={
                         expanded.has(change.id)
@@ -1640,19 +1871,64 @@ export function PendingPage({
                     {change.files.some(
                       (file) => file.resolve === "unresolved",
                     ) && (
-                      <span
+                      <button
+                        type="button"
                         className="pending-resolve-badge"
-                        role="img"
-                        title={translate(
-                          "pending.changelist.has.files.that.need",
-                        )}
+                        disabled={!!unavailable}
+                        title={
+                          unavailable ??
+                          translate("pending.changelist.has.files.that.need")
+                        }
                         aria-label={translate("pending.needs.resolve")}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          const nodes: WorkspaceNode[] = change.files
+                            .filter((file) => file.resolve === "unresolved")
+                            .map((file) => ({
+                              id: file.depotPath,
+                              name: file.depotPath.split("/").pop()!,
+                              kind: "file",
+                              depotPath: file.depotPath,
+                              absolutePath: pendingLocalPath(
+                                file,
+                                menuEnvironment.runtime.context,
+                              ),
+                              relativePath: pendingFilePath(
+                                file,
+                                menuEnvironment.runtime.context,
+                              ),
+                              state: "conflicted",
+                              changelistId: change.id,
+                            }));
+                          if (nodes.length)
+                            run(
+                              "resolve",
+                              {
+                                type: "file",
+                                node: nodes[0],
+                                nodes,
+                                scopeLabel: `${label} · ${translate("pending.needs.resolve")}`,
+                              },
+                              event.currentTarget,
+                            );
+                        }}
+                        onKeyDown={(event) => event.stopPropagation()}
                       >
                         !
-                      </span>
+                      </button>
                     )}
                     <b>
                       {change.files.length} {t.files}
+                      {change.shelvedFiles.length > 0 && (
+                        <>
+                          {" · "}
+                          {change.shelvedFiles.length}{" "}
+                          {tFor(
+                            menuEnvironment.preferences.zh ? "zh-CN" : "en-US",
+                            "pending.shelved.files",
+                          )}
+                        </>
+                      )}
                     </b>
                     <div
                       className="pending-cl-actions"
@@ -1783,10 +2059,15 @@ export function PendingPage({
                       <MoreHorizontal size={16} />
                     </button>
                   </header>
-                  {expanded.has(change.id) ? (
-                    <div className="pending-body">
+                  {isExpanded ? (
+                    <div
+                      className="pending-body"
+                      onMouseDownCapture={() => setActiveExpandedId(change.id)}
+                      onFocusCapture={() => setActiveExpandedId(change.id)}
+                    >
                       <PendingFileList
                         files={change.files}
+                        maxHeight={openedMaxHeight}
                         sharedSelection={sharedSelection}
                         onSubmitSelected={(files) =>
                           void openSelectedSubmit(files)
@@ -1862,7 +2143,9 @@ export function PendingPage({
                               />
                             </button>
                             <FolderArchive size={13} aria-hidden="true" />
-                            <span>{t.shelves}</span>
+                            <span>
+                              {t.shelves} ({change.shelvedFiles.length})
+                            </span>
                             <span
                               className="pending-shelf-actions"
                               role="group"
@@ -1923,6 +2206,7 @@ export function PendingPage({
                             <PendingFileList
                               files={change.shelvedFiles}
                               changeId={change.id}
+                              maxHeight={shelfMaxHeight}
                               shelf
                               onInspect={(path, fresh) =>
                                 openShelfDetail(change.id, path, fresh)

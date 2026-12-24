@@ -366,6 +366,7 @@ impl FileService {
             app,
         } = request;
         let mut resolve_preview_error: Option<String> = None;
+        let mut reconcile_preview_error: Option<String> = None;
         let fstat = self
             .run_status(
                 context,
@@ -408,6 +409,24 @@ impl FileService {
                 truncated: local_truncated,
             });
         }
+        if fstat_errors.is_empty()
+            && !local_entries.iter().any(|entry| entry.kind == "file")
+            && !json_values_iter(&fstat).any(|value| {
+                value
+                    .get("path")
+                    .or_else(|| value.get("clientFile"))
+                    .and_then(Value::as_str)
+                    .is_some()
+            })
+        {
+            return Ok(StatusSnapshot {
+                files: Vec::new(),
+                freshness: CacheFreshness::Fresh,
+                errors: local_errors.to_vec(),
+                operation_ids: vec![fstat.operation_id],
+                truncated: local_truncated,
+            });
+        }
         let opened = self
             .run_status(
                 context,
@@ -445,8 +464,14 @@ impl FileService {
             }
         };
         let reconcile_filespec = local_child_filespec(directory);
-        let reconcile = self
-            .run_status(
+        let empty_reconcile = OperationResult {
+            operation_id: String::new(),
+            exit_code: 0,
+            events: Vec::new(),
+            duration_ms: 0,
+        };
+        let reconcile = match self
+            .run_status_preview(
                 context,
                 "reconcile",
                 vec![
@@ -459,22 +484,37 @@ impl FileService {
                     reconcile_filespec,
                 ],
                 status_operation_id(operation_prefix, "reconcile"),
-                true,
                 app,
             )
-            .await?;
+            .await
+        {
+            Ok(reconcile) => Some(reconcile),
+            Err(error) => {
+                reconcile_preview_error = Some(error);
+                None
+            }
+        };
         let mut snapshot = status_snapshot(
             &fstat,
             &opened,
             resolve.as_ref(),
-            &reconcile,
+            reconcile.as_ref().unwrap_or(&empty_reconcile),
             local_entries,
             local_truncated,
             local_errors,
         );
+        if reconcile.is_none() {
+            snapshot.operation_ids.retain(|id| !id.is_empty());
+        }
         if let Some(message) = resolve_preview_error {
             snapshot.errors.push(WorkspaceStatusError {
                 source: WorkspaceStatusSource::ResolvePreview,
+                message,
+            });
+        }
+        if let Some(message) = reconcile_preview_error {
+            snapshot.errors.push(WorkspaceStatusError {
+                source: WorkspaceStatusSource::ReconcilePreview,
                 message,
             });
         }

@@ -67,7 +67,12 @@ export async function publishWorkflowResult(
     }
   }
   if (result.refresh.workspaceStatus)
-    await invalidateData(["workspaceStatus", "depot"], { connectionKey });
+    await invalidateData(["workspaceStatus", "depot"], {
+      connectionKey,
+      affectedPaths: result.refresh.depotPaths.length
+        ? result.refresh.depotPaths
+        : target.depotPaths,
+    });
 }
 
 /** IPC failure can hide a partial mutation, so refresh every related local view. */

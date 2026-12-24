@@ -155,7 +155,7 @@ beforeEach(() => {
   setLocale("en-US");
 });
 
-it("runs preflight before a one-time confirmation and applies verified runtime", async () => {
+it("runs preflight before a one-time confirmation and applies verified runtime automatically", async () => {
   const preflight = vi
     .spyOn(backend, "preflightStreamSwitch")
     .mockResolvedValue(plan());
@@ -178,9 +178,6 @@ it("runs preflight before a one-time confirmation and applies verified runtime",
       acknowledgeWarnings: false,
     }),
   );
-  expect(document.body.textContent).toContain("Preflight recovery sync");
-  expect(onRuntime).not.toHaveBeenCalled();
-  await act(async () => dialogButton("Close").click());
   expect(onRuntime).toHaveBeenCalledWith(
     expect.objectContaining({ contextGeneration: 8 }),
   );

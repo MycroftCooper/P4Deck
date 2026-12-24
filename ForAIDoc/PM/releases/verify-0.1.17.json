@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-21T12:05:36.778Z",
+  "anonymous": true,
+  "repo": "MycroftCooper/P4Deck",
+  "tag": "v0.1.17",
+  "version": "0.1.17",
+  "release": {
+    "id": null,
+    "htmlUrl": "https://github.com/MycroftCooper/P4Deck/releases/tag/v0.1.17",
+    "publishedAt": null,
+    "draft": null,
+    "prerelease": null,
+    "assets": []
+  },
+  "latestJson": {
+    "url": "https://github.com/MycroftCooper/P4Deck/releases/latest/download/latest.json",
+    "resolvedUrl": "https://release-assets.githubusercontent.com/github-production-release-asset/1439736145/99c45f33-5a70-43b7-ac17-8a35468d1e32",
+    "version": "0.1.17",
+    "pubDate": "2026-12-21T12:05:03.004Z",
+    "notesHead": "新功能：",
+    "platformUrl": "https://github.com/MycroftCooper/P4Deck/releases/download/v0.1.17/P4Deck_0.1.17_x64-setup.exe",
+    "sha256": "d057609cc2590faf570f61326376016c9e97323add3dd6ad93eff0a0f71e0782"
+  },
+  "installer": {
+    "name": "P4Deck_0.1.17_x64-setup.exe",
+    "sizeBytes": 10506412,
+    "sha256": "c1bdb1291946a0eabce5a06702c8d95c0222c4ae1dcbaee6f2dfb3a5a751abd9",
+    "signatureKeyId": "8acd0f77614db988",
+    "signedVersion": "0.1.17"
+  },
+  "checks": [
+    {
+      "name": "GitHub API releases/latest responds 200",
+      "status": "skipped",
+      "detail": "HTTP 403 (anonymous rate limit); release record checks skipped, downloads still verified"
+    },
+    {
+      "name": "public latest.json comes from the release asset host",
+      "status": "ok",
+      "detail": "https://release-assets.githubusercontent.com/github-production-release-asset/1439736145/99c45f33-5a70-43b7-ac17-8a35468d1e32"
+    },
+    {
+      "name": "public latest.json is byte-identical to the local manifest",
+      "status": "ok",
+      "detail": "d057609cc2590faf570f61326376016c9e97323add3dd6ad93eff0a0f71e0782 vs d057609cc2590faf570f61326376016c9e97323add3dd6ad93eff0a0f71e0782"
+    },
+    {
+      "name": "public latest.json version is 0.1.17",
+      "status": "ok",
+      "detail": "0.1.17"
+    },
+    {
+      "name": "public latest.json has an ISO pub_date",
+      "status": "ok",
+      "detail": "2026-12-21T12:05:03.004Z"
+    },
+    {
+      "name": "public latest.json notes are not empty",
+      "status": "ok",
+      "detail": ""
+    },
+    {
+      "name": "public latest.json url points at the release installer",
+      "status": "ok",
+      "detail": "https://github.com/MycroftCooper/P4Deck/releases/download/v0.1.17/P4Deck_0.1.17_x64-setup.exe"
+    },
+    {
+      "name": "public latest.json signature equals the served .sig asset",
+      "status": "ok",
+      "detail": ""
+    },
+    {
+      "name": "public installer download is byte-identical to the built exe",
+      "status": "ok",
+      "detail": "c1bdb1291946a0eabce5a06702c8d95c0222c4ae1dcbaee6f2dfb3a5a751abd9 vs c1bdb1291946a0eabce5a06702c8d95c0222c4ae1dcbaee6f2dfb3a5a751abd9"
+    },
+    {
+      "name": "downloaded installer verifies against the shipped pubkey",
+      "status": "ok",
+      "detail": ""
+    },
+    {
+      "name": "signature key id matches the configured pubkey",
+      "status": "ok",
+      "detail": "8acd0f77614db988 vs 8acd0f77614db988"
+    },
+    {
+      "name": "signature trusted comment carries version:0.1.17",
+      "status": "ok",
+      "detail": "timestamp:1797854702\tfile:P4Deck_0.1.17_x64-setup.exe\tversion:0.1.17"
+    },
+    {
+      "name": "the shipped config requires signed versions",
+      "status": "ok",
+      "detail": ""
+    },
+    {
+      "name": "Windows install mode stayed passive",
+      "status": "ok",
+      "detail": "passive"
+    },
+    {
+      "name": "API installer size matches the download",
+      "status": "skipped",
+      "detail": ""
+    },
+    {
+      "name": "API latest.json size matches the download",
+      "status": "skipped",
+      "detail": ""
+    }
+  ],
+  "passed": 13,
+  "skipped": 3,
+  "failed": 0
+}

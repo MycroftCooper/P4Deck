@@ -541,3 +541,297 @@ it("restores chunk button decisions on Undo/Redo and does not glue chunks missin
   expect(chunk1.className).toContain("decision-theirs");
   expect(resultArea.value).toBe("theirsNoEof\ntail\n");
 });
+
+it("supports DeltaView-style inline chunk editing and Shift-click gutter append without breaking other chunks", async () => {
+  vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
+    available: false,
+  });
+  vi.spyOn(backend, "openManualMerge").mockResolvedValue({
+    ...session(
+      "deltaview-inline-session",
+      `${conflict(1, "yoursA\n", "theirsA\n")}${conflict(2, "yoursB\n", "theirsB\n")}`,
+    ),
+    base: "baseA\nbaseB\n",
+    theirs: "theirsA\ntheirsB\n",
+    yours: "yoursA\nyoursB\n",
+    unresolvedBlocks: 2,
+    chunks: [
+      {
+        id: 1,
+        kind: "conflict",
+        base: "baseA\n",
+        theirs: "theirsA\n",
+        yours: "yoursA\n",
+        baseRange: [1, 2],
+        theirsRange: [1, 2],
+        yoursRange: [1, 2],
+      },
+      {
+        id: 2,
+        kind: "conflict",
+        base: "baseB\n",
+        theirs: "theirsB\n",
+        yours: "yoursB\n",
+        baseRange: [2, 3],
+        theirsRange: [2, 3],
+        yoursRange: [2, 3],
+      },
+    ],
+  });
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
+  await renderEditor("deltaview-inline-session");
+
+  const chunk1 = host.querySelector('[data-chunk-id="1"]')!;
+  const editBtn = [
+    ...chunk1.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent?.includes("Edit chunk"))!;
+  await act(async () => editBtn.click());
+
+  const inlineArea = chunk1.querySelector(
+    "textarea.merge-inline-chunk-textarea",
+  ) as HTMLTextAreaElement;
+  expect(inlineArea).toBeTruthy();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )?.set;
+    setter?.call(inlineArea, "customMergedLineA");
+    inlineArea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const applyBtn = [
+    ...chunk1.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((b) => b.textContent === "Apply")!;
+  await act(async () => applyBtn.click());
+
+  expect(chunk1.className).toContain("decision-edited");
+
+  // Now use gutter arrow + Shift-click on chunk 2: first click takes Theirs, Shift-click Yours appends it
+  const chunk2 = host.querySelector('[data-chunk-id="2"]')!;
+  const leftArrow = chunk2.querySelector<HTMLButtonElement>(
+    ".manual-merge-gutter.is-left button.merge-gutter-arrow",
+  )!;
+  await act(async () => leftArrow.click());
+  expect(chunk2.className).toContain("decision-theirs");
+
+  const rightArrow = chunk2.querySelector<HTMLButtonElement>(
+    ".manual-merge-gutter.is-right button.merge-gutter-arrow",
+  )!;
+  await act(async () => {
+    rightArrow.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, shiftKey: true }),
+    );
+  });
+  expect(chunk2.className).toContain("decision-theirsYours");
+
+  const resultArea = host.querySelector(
+    '[aria-label="Result"]',
+  ) as HTMLTextAreaElement;
+  expect(resultArea.value).toBe("customMergedLineA\ntheirsB\nyoursB\n");
+});
+
+it("runs validate, atomic save, and P4 resolve in a single click on 'Mark resolved and verify' when conflicts are 0", async () => {
+  const callOrder: string[] = [];
+  vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
+    available: false,
+  });
+  vi.spyOn(backend, "openManualMerge").mockResolvedValue(
+    session("one-click-resolve", "clean merged result\n"),
+  );
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
+  const validateSpy = vi
+    .spyOn(backend, "validateManualMerge")
+    .mockImplementation(async () => {
+      callOrder.push("validate");
+      return {
+        valid: true,
+        unresolvedBlocks: 0,
+        resultDigest: "digest-one-click",
+        token: "val-token-1",
+        expiresAt: Date.now() + 60_000,
+        message: "validated",
+      };
+    });
+  const saveSpy = vi
+    .spyOn(backend, "confirmManualMergeSave")
+    .mockImplementation(async () => {
+      callOrder.push("save");
+      return {
+        outcome: "succeeded",
+        message: "saved to disk",
+        resultDigest: "digest-one-click",
+        resolveToken: "res-token-1",
+        resolveExpiresAt: Date.now() + 60_000,
+        operationId: "op-save-1",
+        refresh: {
+          pendingChanges: false,
+          workspaceStatus: false,
+          depotPaths: ["//depot/file.txt"],
+          reason: "manualMergeSave",
+        },
+      };
+    });
+  const resolveSpy = vi
+    .spyOn(backend, "confirmManualMergeResolve")
+    .mockImplementation(async () => {
+      callOrder.push("resolve");
+      return {
+        outcome: "succeeded",
+        message: "resolved in P4",
+        operationIds: ["op-resolve-1"],
+        files: [],
+        refresh: {
+          pendingChanges: true,
+          workspaceStatus: true,
+          depotPaths: ["//depot/file.txt"],
+          reason: "manualMergeResolve",
+        },
+      };
+    });
+  const onFinished = vi.fn();
+
+  await act(async () =>
+    root.render(
+      <ManualMergeEditor
+        depotPath="//depot/file.txt"
+        connectionKey="one-click-resolve"
+        zh={false}
+        onFinished={onFinished}
+      />,
+    ),
+  );
+
+  const primaryBtn = [
+    ...host.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((button) => button.textContent === "Mark resolved and verify")!;
+  expect(primaryBtn).toBeTruthy();
+  expect(primaryBtn.disabled).toBe(false);
+
+  await act(async () => {
+    primaryBtn.click();
+  });
+
+  expect(callOrder).toEqual(["validate", "save", "resolve"]);
+  expect(validateSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sessionId: "one-click-resolve",
+      result: "clean merged result\n",
+    }),
+  );
+  expect(saveSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      token: "val-token-1",
+      sessionId: "one-click-resolve",
+      resultDigest: "digest-one-click",
+    }),
+  );
+  expect(resolveSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      token: "res-token-1",
+      sessionId: "one-click-resolve",
+      resultDigest: "digest-one-click",
+      acknowledge: true,
+    }),
+  );
+  expect(onFinished).toHaveBeenCalledTimes(1);
+  expect(onFinished).toHaveBeenCalledWith(
+    expect.objectContaining({
+      outcome: "succeeded",
+      message: "resolved in P4",
+    }),
+  );
+});
+
+it("reuses existing saveResult.resolveToken when 'Mark resolved and verify' is clicked after 'Confirm atomic save'", async () => {
+  vi.spyOn(backend, "detectExternalMergeTool").mockResolvedValue({
+    available: false,
+  });
+  vi.spyOn(backend, "openManualMerge").mockResolvedValue(
+    session("save-then-resolve", "clean merged result\n"),
+  );
+  vi.spyOn(backend, "cancelOperation").mockResolvedValue(undefined);
+  const validateSpy = vi
+    .spyOn(backend, "validateManualMerge")
+    .mockResolvedValue({
+      valid: true,
+      unresolvedBlocks: 0,
+      resultDigest: "digest-two-step",
+      token: "val-token-2",
+      expiresAt: Date.now() + 60_000,
+      message: "validated",
+    });
+  const saveSpy = vi
+    .spyOn(backend, "confirmManualMergeSave")
+    .mockResolvedValue({
+      outcome: "succeeded",
+      message: "saved only",
+      resultDigest: "digest-two-step",
+      resolveToken: "res-token-2",
+      resolveExpiresAt: Date.now() + 60_000,
+      operationId: "op-save-2",
+      refresh: {
+        pendingChanges: false,
+        workspaceStatus: false,
+        depotPaths: ["//depot/file.txt"],
+        reason: "manualMergeSave",
+      },
+    });
+  const resolveSpy = vi
+    .spyOn(backend, "confirmManualMergeResolve")
+    .mockResolvedValue({
+      outcome: "succeeded",
+      message: "resolved after save",
+      operationIds: ["op-resolve-2"],
+      files: [],
+      refresh: {
+        pendingChanges: true,
+        workspaceStatus: true,
+        depotPaths: ["//depot/file.txt"],
+        reason: "manualMergeResolve",
+      },
+    });
+  const onFinished = vi.fn();
+
+  await act(async () =>
+    root.render(
+      <ManualMergeEditor
+        depotPath="//depot/file.txt"
+        connectionKey="save-then-resolve"
+        zh={false}
+        onFinished={onFinished}
+      />,
+    ),
+  );
+
+  const saveBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Confirm atomic save",
+  )!;
+  const resolveBtn = [
+    ...host.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((button) => button.textContent === "Mark resolved and verify")!;
+
+  await act(async () => {
+    saveBtn.click();
+  });
+  expect(validateSpy).toHaveBeenCalledTimes(1);
+  expect(saveSpy).toHaveBeenCalledTimes(1);
+  expect(resolveSpy).not.toHaveBeenCalled();
+  expect(saveBtn.disabled).toBe(true);
+  expect(resolveBtn.disabled).toBe(false);
+
+  await act(async () => {
+    resolveBtn.click();
+  });
+  expect(validateSpy).toHaveBeenCalledTimes(1);
+  expect(saveSpy).toHaveBeenCalledTimes(1);
+  expect(resolveSpy).toHaveBeenCalledTimes(1);
+  expect(resolveSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      token: "res-token-2",
+      sessionId: "save-then-resolve",
+      resultDigest: "digest-two-step",
+      acknowledge: true,
+    }),
+  );
+  expect(onFinished).toHaveBeenCalledTimes(1);
+});

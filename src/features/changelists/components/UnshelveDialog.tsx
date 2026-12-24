@@ -491,15 +491,18 @@ export function UnshelveDialog({
       setResult(run.result);
       setLifecycle(run.lifecycle);
       setRefreshFailed(!run.refreshSucceeded);
-      if (run.lifecycle.state === "commandCompleted") setPhase("completed");
-      else if (run.lifecycle.state === "legacy")
-        setPhase(
-          run.lifecycle.outcome === "succeeded"
-            ? "completed"
-            : run.lifecycle.outcome === "unknown"
-              ? "unknown"
-              : "failed",
-        );
+      const completed =
+        run.lifecycle.state === "commandCompleted" ||
+        (run.lifecycle.state === "legacy" &&
+          run.lifecycle.outcome === "succeeded");
+      if (completed) {
+        setPhase("completed");
+        if (run.refreshSucceeded) {
+          onDismiss();
+          return;
+        }
+      } else if (run.lifecycle.state === "legacy")
+        setPhase(run.lifecycle.outcome === "unknown" ? "unknown" : "failed");
       else setPhase("unknown");
       if (run.lifecycle.state !== "commandCompleted") {
         setPreflight(undefined);

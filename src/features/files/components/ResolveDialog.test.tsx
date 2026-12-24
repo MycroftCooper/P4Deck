@@ -153,16 +153,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("keep-source resolves the current file, re-inspects and advances", async () => {
+it("keep-source resolves the current file, re-inspects, advances, and auto-closes when no conflicts remain", async () => {
+  const onDismiss = vi.fn();
   const check = vi
     .fn()
     .mockResolvedValueOnce(preflight([conflict("a"), conflict("b")]))
-    .mockResolvedValueOnce(preflight([conflict("b")]));
+    .mockResolvedValueOnce(preflight([conflict("b")]))
+    .mockResolvedValueOnce(preflight([]));
   const execute = vi
     .fn()
     .mockResolvedValueOnce(
       legacyResult("succeeded", [
         { depotPath: "//depot/a", state: "succeeded" },
+      ]),
+    )
+    .mockResolvedValueOnce(
+      legacyResult("succeeded", [
+        { depotPath: "//depot/b", state: "succeeded" },
       ]),
     );
   await harness.render(
@@ -171,7 +178,7 @@ it("keep-source resolves the current file, re-inspects and advances", async () =
       source={null}
       connectionKey="connection-a"
       zh
-      onDismiss={vi.fn()}
+      onDismiss={onDismiss}
       check={check}
       execute={execute}
     />,
@@ -192,6 +199,13 @@ it("keep-source resolves the current file, re-inspects and advances", async () =
   expect(check).toHaveBeenCalledTimes(2);
   expect(currentRow()?.textContent?.startsWith("b")).toBe(true);
   expect(document.body.textContent).toContain("待处理 1 · 已解决 1");
+  expect(onDismiss).not.toHaveBeenCalled();
+
+  // Resolving the final conflict leaves 0 remaining conflicts and auto-closes.
+  await act(async () => action("保留来源").click());
+  await flush();
+  expect(check).toHaveBeenCalledTimes(3);
+  expect(onDismiss).toHaveBeenCalledOnce();
 });
 
 it("clean file shows no-conflict empty state without requesting attention", async () => {

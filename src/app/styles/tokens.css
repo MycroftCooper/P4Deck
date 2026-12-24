@@ -34,6 +34,7 @@
   --text: #22312a;
   --muted: #53665b;
   --faint: #5c6e64;
+  --disabled-opacity: 0.5;
   --accent: #15785b;
   --on-accent: #ffffff;
   --accent-soft: #e4f3ec;

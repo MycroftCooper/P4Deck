@@ -276,9 +276,36 @@
   min-width: 0;
   background: var(--panel);
   overflow: hidden;
-  --merge-theirs: #3b82f6;
-  --merge-yours: #22c55e;
-  --merge-conflict: #f59e0b;
+  --merge-theirs: #1e40af;
+  --merge-theirs-bg: color-mix(in srgb, #2563eb 8%, var(--panel));
+  --merge-yours: #14532d;
+  --merge-yours-bg: color-mix(in srgb, var(--success) 9%, var(--panel));
+  --merge-conflict: #991b1b;
+  --merge-conflict-bg: color-mix(in srgb, var(--danger) 9%, var(--panel));
+  --merge-auto: #78350f;
+  --merge-auto-bg: color-mix(in srgb, var(--warning) 9%, var(--panel));
+  --merge-filler: var(--panel-2);
+  --merge-gutter-w: 30px;
+  --merge-map-w: 14px;
+  --merge-row-cols: minmax(0, 1fr) var(--merge-gutter-w) minmax(0, 1.12fr)
+    var(--merge-gutter-w) minmax(0, 1fr);
+}
+
+.manual-merge.has-base-col {
+  --merge-row-cols: minmax(0, 0.82fr) minmax(0, 1fr) var(--merge-gutter-w)
+    minmax(0, 1.12fr) var(--merge-gutter-w) minmax(0, 1fr);
+}
+
+:root[data-theme="dark"] .manual-merge {
+  --merge-theirs: #93c5fd;
+  --merge-theirs-bg: color-mix(in srgb, #3b82f6 14%, var(--panel));
+  --merge-yours: var(--success);
+  --merge-yours-bg: color-mix(in srgb, var(--success) 13%, var(--panel));
+  --merge-conflict: var(--danger);
+  --merge-conflict-bg: color-mix(in srgb, var(--danger) 14%, var(--panel));
+  --merge-auto: var(--warning);
+  --merge-auto-bg: color-mix(in srgb, var(--warning) 13%, var(--panel));
+  --merge-filler: color-mix(in srgb, var(--panel-2) 78%, var(--panel));
 }
 
 .manual-merge-toolbar,
@@ -286,9 +313,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 40px;
-  padding: 5px 12px;
+  padding: 5px 10px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -296,11 +323,47 @@
   color: var(--muted);
 }
 
+.merge-title-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-right: 4px;
+}
+
+.merge-title-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.merge-file-title {
+  color: var(--text);
+  font-size: var(--font-md);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+
+.merge-auto-note {
+  color: var(--muted);
+  font-size: var(--font-base);
+  white-space: nowrap;
+}
+
+.merge-unsaved-indicator {
+  color: var(--merge-auto);
+  font-size: var(--font-base);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .merge-tool-group {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding-right: 8px;
+  gap: 2px;
+  padding-right: 6px;
   border-right: 1px solid var(--border);
 }
 
@@ -312,27 +375,32 @@
 
 .merge-toolbar-right {
   margin-left: auto;
-  gap: 6px;
+  gap: 4px;
 }
 
 .merge-conflict-pill {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   height: 24px;
-  padding: 0 8px;
-  border-radius: 4px;
-  font-weight: 600;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: var(--font-base);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .merge-conflict-pill.is-danger {
-  background: color-mix(in srgb, var(--danger) 18%, transparent);
-  color: var(--danger);
+  background: var(--merge-conflict-bg);
+  border: 1px solid color-mix(in srgb, var(--merge-conflict) 35%, var(--border));
+  color: var(--merge-conflict);
 }
 
 .merge-conflict-pill.is-clean {
-  background: color-mix(in srgb, var(--success) 16%, transparent);
-  color: var(--success);
+  background: var(--merge-yours-bg);
+  border: 1px solid color-mix(in srgb, var(--merge-yours) 35%, var(--border));
+  color: var(--merge-yours);
 }
 
 .merge-icon-btn {
@@ -343,7 +411,7 @@
   min-height: 26px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--muted);
 }
@@ -361,17 +429,22 @@
 }
 
 .merge-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 26px;
   min-height: 26px;
-  padding: 0 9px;
+  padding: 0 7px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--panel-2);
   color: var(--text);
   font-size: var(--font-base);
+  white-space: nowrap;
 }
 
-.merge-pill-btn:hover:not(:disabled) {
+.merge-pill-btn:hover:not(:disabled),
+.merge-pill-btn.is-active {
   background: var(--hover);
   border-color: var(--accent);
 }
@@ -382,13 +455,13 @@
 }
 
 .merge-pill-btn.is-theirs:not(:disabled) {
-  border-color: color-mix(in srgb, var(--merge-theirs) 55%, var(--border));
-  color: #60a5fa;
+  border-color: color-mix(in srgb, var(--merge-theirs) 45%, var(--border));
+  color: var(--merge-theirs);
 }
 
 .merge-pill-btn.is-yours:not(:disabled) {
-  border-color: color-mix(in srgb, var(--merge-yours) 55%, var(--border));
-  color: #4ade80;
+  border-color: color-mix(in srgb, var(--merge-yours) 45%, var(--border));
+  color: var(--merge-yours);
 }
 
 .merge-primary-btn {
@@ -396,7 +469,7 @@
   min-height: 28px;
   padding: 0 12px;
   border: 1px solid var(--accent);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--accent);
   color: var(--on-accent);
   font-size: var(--font-base);
@@ -409,38 +482,186 @@
 }
 
 .merge-search-box {
-  height: 28px;
-  padding: 0 4px 0 8px;
+  height: 26px;
+  padding: 0 3px 0 7px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--panel-2);
 }
 
 .merge-search-box input {
-  width: 150px;
-  height: 24px;
+  width: 96px;
+  height: 22px;
   padding: 0 4px;
   border: 0;
   background: transparent;
   outline: 0;
   box-shadow: none;
   font-size: var(--font-base);
+  color: var(--text);
 }
 
 .manual-merge-toolbar select {
+  width: auto;
+  max-width: 190px;
   height: 26px;
   min-height: 26px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--panel-2);
+  color: var(--text);
   font-size: var(--font-base);
+}
+
+.manual-merge-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: var(--font-base);
+  cursor: pointer;
+  user-select: none;
+}
+
+.manual-merge-toggle input[type="checkbox"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  clip: rect(0 0 0 0);
+  overflow: hidden;
+}
+
+.manual-merge-toggle:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+}
+
+.manual-merge-toggle.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* DeltaView-style Floating Contextual _ChunkBar */
+.manual-merge-chunk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  margin: 6px 12px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  font-size: var(--font-base);
+}
+
+.merge-chunk-bar-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chunk-status-icon.is-danger,
+.chunk-bar-state.is-danger {
+  color: var(--merge-conflict);
+}
+
+.chunk-status-icon.is-warning,
+.chunk-bar-state.is-warning {
+  color: var(--merge-auto);
+}
+
+.chunk-status-icon.is-success,
+.chunk-bar-state.is-success {
+  color: var(--merge-yours);
+}
+
+.chunk-bar-ordinal {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.chunk-bar-sep {
+  color: var(--muted);
+}
+
+.chunk-bar-state {
+  font-weight: 600;
+}
+
+.merge-chunk-bar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.merge-bar-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--font-base);
+  font-weight: 500;
+}
+
+.merge-bar-action-btn:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--border);
+}
+
+.merge-bar-action-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.merge-bar-action-btn.is-reset {
+  color: var(--danger);
+}
+
+.merge-keycap {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font: 10px/15px var(--font-sans);
 }
 
 .manual-merge-actions {
   border-bottom: 0;
   border-top: 1px solid var(--border);
   background: var(--panel-2, var(--panel));
+}
+
+.merge-actions-spacer {
+  flex: 1;
 }
 
 .manual-merge-toolbar label,
@@ -463,50 +684,42 @@
   padding: 0 4px;
 }
 
-.manual-merge-workbench {
-  display: grid;
-  grid-template-rows: minmax(240px, 1.45fr) minmax(160px, 1fr);
-  gap: 0;
-  padding: 0;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.manual-merge-top-pane,
-.manual-merge-bottom-pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  border: 0;
-  background: var(--surface-sunken, var(--surface));
-  overflow: hidden;
-}
-
-.manual-merge-bottom-pane {
-  border-top: 2px solid var(--border);
-}
-
+/* Column Headers matching the 3-way / 4-way grid */
 .manual-merge-pane-headers {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: var(--merge-row-cols) var(--merge-map-w);
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
   background: var(--panel-2);
   flex-shrink: 0;
+  min-height: 28px;
 }
 
 .manual-merge-pane-title {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 6px;
+  padding: 4px 10px;
   font-size: var(--font-base);
   min-width: 0;
 }
 
-.manual-merge-pane-title + .manual-merge-pane-title {
+.manual-merge-pane-title.is-base {
+  border-right: 1px solid var(--border);
+}
+
+.manual-merge-pane-title.is-merged {
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--panel-2));
+}
+
+.manual-merge-header-gutter {
+  background: var(--panel-3);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.manual-merge-header-map-spacer {
+  background: var(--panel-2);
   border-left: 1px solid var(--border);
 }
 
@@ -521,28 +734,82 @@
 .merge-side-pill {
   flex: 0 0 auto !important;
   padding: 1px 6px;
-  border-radius: 3px;
+  border-radius: 999px;
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.4px;
 }
 
+.merge-side-pill.is-base {
+  background: var(--panel-3);
+  color: var(--muted) !important;
+}
+
 .merge-side-pill.is-theirs {
-  background: color-mix(in srgb, var(--merge-theirs) 20%, transparent);
-  color: #60a5fa !important;
+  background: var(--merge-theirs-bg);
+  color: var(--merge-theirs) !important;
+}
+
+.merge-side-pill.is-merged {
+  background: var(--accent-soft);
+  color: var(--accent) !important;
 }
 
 .merge-side-pill.is-yours {
-  background: color-mix(in srgb, var(--merge-yours) 20%, transparent);
-  color: #4ade80 !important;
+  background: var(--merge-yours-bg);
+  color: var(--merge-yours) !important;
 }
 
 .merge-meta-tag {
   flex: 0 0 auto;
-  color: var(--faint);
+  color: var(--muted);
   font-size: 10px;
   white-space: nowrap;
+}
+
+.manual-merge-workbench {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.manual-merge-main-area {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.manual-merge-bottom-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-top: 2px solid var(--border);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.manual-merge-bottom-pane.is-collapsed {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  pointer-events: none;
+}
+
+.manual-merge-bottom-pane.is-open {
+  height: 170px;
+  flex-shrink: 0;
 }
 
 .manual-merge-chunks-scroll {
@@ -550,7 +817,7 @@
   min-height: 0;
   overflow: auto;
   font:
-    12px/20px ui-monospace,
+    12px/22px ui-monospace,
     SFMono-Regular,
     Consolas,
     "Liberation Mono",
@@ -559,6 +826,7 @@
 }
 
 .manual-merge-chunk {
+  position: relative;
   border-bottom: 1px solid var(--border);
 }
 
@@ -566,16 +834,33 @@
   border-bottom: none;
 }
 
+.manual-merge-chunk.is-selected {
+  z-index: 1;
+}
+
+.manual-merge-chunk.is-selected::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Hidden programmatic action strip: keeps [data-chunk-id] button queries working
+   while preserving DeltaView's unbroken 3-way code flow (visible actions live in
+   .manual-merge-chunk-bar and the 30px center .manual-merge-gutter arrows). */
 .manual-merge-split-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: stretch;
-  min-height: 30px;
-  background: var(--panel-2);
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  font-family: var(--font-sans);
-  font-size: var(--font-base);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .merge-split-half {
@@ -583,7 +868,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 3px 12px;
+  padding: 2px 10px;
   min-width: 0;
 }
 
@@ -592,21 +877,21 @@
 }
 
 .manual-merge-chunk.is-conflict .merge-split-half.is-theirs {
-  background: color-mix(in srgb, var(--merge-theirs) 12%, var(--panel-2));
+  background: var(--merge-theirs-bg);
   border-left: 3px solid var(--merge-conflict);
 }
 
 .manual-merge-chunk.is-conflict .merge-split-half.is-yours {
-  background: color-mix(in srgb, var(--merge-yours) 12%, var(--panel-2));
+  background: var(--merge-yours-bg);
 }
 
 .manual-merge-chunk.is-theirs .merge-split-half.is-theirs {
-  background: color-mix(in srgb, var(--merge-theirs) 10%, var(--panel-2));
+  background: var(--merge-theirs-bg);
   border-left: 3px solid var(--merge-theirs);
 }
 
 .manual-merge-chunk.is-yours .merge-split-half.is-yours {
-  background: color-mix(in srgb, var(--merge-yours) 10%, var(--panel-2));
+  background: var(--merge-yours-bg);
 }
 
 .merge-split-center {
@@ -623,9 +908,9 @@
 .merge-side-accept {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 22px;
-  min-height: 22px;
+  gap: 5px;
+  height: 20px;
+  min-height: 20px;
   padding: 0 8px 0 5px;
   border-radius: 4px;
   font-size: 11px;
@@ -636,11 +921,11 @@
 
 .merge-side-accept.is-theirs {
   border: 1px solid color-mix(in srgb, var(--merge-theirs) 45%, var(--border));
-  color: #60a5fa;
+  color: var(--merge-theirs);
 }
 
 .merge-side-accept.is-theirs:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--merge-theirs) 18%, transparent);
+  background: var(--merge-theirs-bg);
 }
 
 .merge-side-accept.is-theirs.is-active {
@@ -650,27 +935,31 @@
   font-weight: 600;
 }
 
+:root[data-theme="dark"] .merge-side-accept.is-theirs.is-active {
+  color: #0b192c;
+}
+
 .merge-side-accept.is-yours {
   border: 1px solid color-mix(in srgb, var(--merge-yours) 45%, var(--border));
-  color: #4ade80;
+  color: var(--merge-yours);
 }
 
 .merge-side-accept.is-yours:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--merge-yours) 18%, transparent);
+  background: var(--merge-yours-bg);
 }
 
 .merge-side-accept.is-yours.is-active {
   background: var(--merge-yours);
   border-color: var(--merge-yours);
-  color: #0b1f13;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
 .merge-check-box {
   display: inline-grid;
   place-items: center;
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   border-radius: 3px;
   border: 1px solid currentColor;
 }
@@ -707,6 +996,7 @@
 
 .manual-merge-chunk-badge {
   font-weight: 600;
+  color: var(--text);
 }
 
 .manual-merge-chunk-actions {
@@ -757,11 +1047,11 @@
   justify-content: center;
   gap: 6px;
   width: 100%;
-  height: 26px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-top: 1px dashed var(--border);
-  border-bottom: 1px dashed var(--border);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   background: var(--panel-2);
   color: var(--muted);
   font-family: var(--font-sans);
@@ -788,90 +1078,301 @@
   color: var(--accent);
 }
 
-.manual-merge-base-drawer {
-  padding: 6px 10px;
-  border-bottom: 1px dashed var(--border);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.manual-merge-base-drawer pre {
-  margin: 4px 0 0;
-  white-space: pre-wrap;
-  font: 11px/1.4 var(--font-mono);
-  color: var(--text);
-}
-
+/* DeltaView-style Aligned 3-Way / 4-Way Row */
 .manual-merge-aligned-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: var(--merge-row-cols);
+  align-items: stretch;
 }
 
 .manual-merge-cell {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr);
-  gap: 10px;
-  padding: 0 10px;
-  min-height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 0;
+  min-height: 22px;
   min-width: 0;
   white-space: pre;
 }
 
-.manual-merge-cell + .manual-merge-cell {
-  border-left: 1px solid var(--border);
+.manual-merge-cell.is-base {
+  border-right: 1px solid var(--border);
+  color: var(--muted);
 }
 
+/* Clean flat filler surface (ported from DeltaView's MergeColors.filler) */
 .manual-merge-cell.is-pad {
-  opacity: 0.4;
-  background: repeating-linear-gradient(
-    -45deg,
-    transparent,
-    transparent 4px,
-    color-mix(in srgb, var(--border) 35%, transparent) 4px,
-    color-mix(in srgb, var(--border) 35%, transparent) 8px
-  );
+  background: var(--merge-filler);
+}
+
+.manual-merge-chunk:not(.is-common) .manual-merge-cell.is-base:not(.is-pad) {
+  background: color-mix(in srgb, var(--panel-3) 65%, var(--panel));
 }
 
 .manual-merge-chunk.is-conflict .manual-merge-cell.is-theirs:not(.is-pad) {
-  background: color-mix(in srgb, var(--merge-theirs) 11%, transparent);
+  background: var(--merge-conflict-bg);
 }
 
 .manual-merge-chunk.is-conflict .manual-merge-cell.is-yours:not(.is-pad) {
-  background: color-mix(in srgb, var(--merge-yours) 11%, transparent);
+  background: var(--merge-conflict-bg);
 }
 
-.manual-merge-chunk.is-theirs .manual-merge-cell.is-theirs:not(.is-pad) {
-  background: color-mix(in srgb, var(--merge-theirs) 7%, transparent);
+.manual-merge-chunk.is-theirs .manual-merge-cell.is-theirs:not(.is-pad),
+.manual-merge-chunk.is-both .manual-merge-cell.is-theirs:not(.is-pad) {
+  background: var(--merge-auto-bg);
 }
 
-.manual-merge-chunk.is-yours .manual-merge-cell.is-yours:not(.is-pad) {
-  background: color-mix(in srgb, var(--merge-yours) 7%, transparent);
+.manual-merge-chunk.is-yours .manual-merge-cell.is-yours:not(.is-pad),
+.manual-merge-chunk.is-both .manual-merge-cell.is-yours:not(.is-pad) {
+  background: var(--merge-auto-bg);
+}
+
+/* Center Merged Column */
+.manual-merge-cell.is-merged {
+  position: relative;
+  cursor: pointer;
+}
+
+.manual-merge-cell.is-merged.tone-is-danger:not(.is-pad) {
+  background: var(--merge-conflict-bg);
+}
+
+.manual-merge-cell.is-merged.tone-is-warning:not(.is-pad) {
+  background: var(--merge-auto-bg);
+}
+
+.manual-merge-cell.is-merged.tone-is-success:not(.is-pad) {
+  background: var(--merge-yours-bg);
+}
+
+.manual-merge-cell.is-merged.is-placeholder .manual-merge-code {
+  font-style: italic;
+  color: var(--muted);
+}
+
+.merge-placeholder-hint {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-style: italic;
+  color: var(--muted);
+}
+
+/* 3px left status stripe on Merged column (ported from DeltaView _LineCell.stripe) */
+.merge-cell-stripe {
+  width: 3px;
+  align-self: stretch;
+  flex-shrink: 0;
+  background: transparent;
+}
+
+.merge-cell-stripe.is-danger {
+  background: var(--danger);
+}
+
+.merge-cell-stripe.is-warning {
+  background: var(--warning);
+}
+
+.merge-cell-stripe.is-success {
+  background: var(--success);
+}
+
+/* DeltaView _ResolutionBadge pill in Merged column */
+.merge-resolution-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  flex-shrink: 0;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font: 700 10px/1 var(--font-sans);
+}
+
+.merge-resolution-badge.is-danger {
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--merge-conflict) 40%, var(--border));
+  color: var(--merge-conflict);
+}
+
+.merge-resolution-badge.is-warning {
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--merge-auto) 40%, var(--border));
+  color: var(--merge-auto);
+}
+
+.merge-resolution-badge.is-success {
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--merge-yours) 40%, var(--border));
+  color: var(--merge-yours);
+}
+
+/* 30px Center Gutters with Take / Append arrows (ported from DeltaView _Gutter) */
+.manual-merge-gutter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--merge-gutter-w);
+  background: color-mix(in srgb, var(--panel-3) 55%, var(--panel));
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  user-select: none;
+}
+
+.merge-gutter-arrow {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.merge-gutter-arrow:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 
 .manual-merge-lineno {
-  color: var(--faint);
+  width: 38px;
+  padding-right: 4px;
+  flex-shrink: 0;
+  color: var(--muted);
   text-align: right;
   user-select: none;
   font-variant-numeric: tabular-nums;
 }
 
 .manual-merge-code {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* Inline Chunk Editor (ported from DeltaView MergeChunkEditor) */
+.merge-inline-editor-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.merge-inline-editor-grid {
+  display: grid;
+  grid-template-columns: var(--merge-row-cols);
+  align-items: stretch;
+}
+
+.merge-inline-side-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.merge-inline-center-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--panel);
+  border: 1.5px solid var(--accent);
+}
+
+.merge-inline-chunk-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  flex: 1;
+  margin: 0;
+  padding: 2px 8px;
+  border: 0;
+  outline: 0;
+  resize: vertical;
+  background: var(--panel);
+  color: var(--text);
+  font:
+    12px/22px ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    "Liberation Mono",
+    monospace;
+  white-space: pre;
+}
+
+.merge-inline-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 3px 12px;
+  background: var(--accent-soft);
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--font-base);
+}
+
+.merge-inline-editor-bar > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.merge-inline-editor-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Right-edge 14px MergeChangeMap (ported from DeltaView MergeChangeMap) */
+.manual-merge-changemap {
+  position: relative;
+  width: var(--merge-map-w);
+  flex-shrink: 0;
+  background: var(--panel-2);
+  border-left: 1px solid var(--border);
+}
+
+.merge-changemap-mark {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  min-height: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.merge-changemap-mark.is-danger {
+  background: var(--danger);
+}
+
+.merge-changemap-mark.is-warning {
+  background: var(--warning);
+}
+
+.merge-changemap-mark.is-success {
+  background: var(--success);
+}
+
+.merge-changemap-mark.is-active {
+  box-shadow: 0 0 0 1px var(--text);
+}
+
 .merge-tok-keyword {
-  color: #2563eb;
+  color: #1e40af;
 }
 
 :root[data-theme="dark"] .merge-tok-keyword {
-  color: #79b8ff;
+  color: #93c5fd;
 }
 
 .merge-tok-string {
-  color: #167c46;
+  color: #14532d;
 }
 
 :root[data-theme="dark"] .merge-tok-string {
@@ -879,12 +1380,12 @@
 }
 
 .merge-tok-comment {
-  color: var(--faint);
+  color: var(--muted);
   font-style: italic;
 }
 
 .merge-tok-number {
-  color: #b45309;
+  color: #78350f;
 }
 
 :root[data-theme="dark"] .merge-tok-number {
@@ -892,7 +1393,7 @@
 }
 
 .merge-tok-type {
-  color: #0f766e;
+  color: #115e59;
 }
 
 :root[data-theme="dark"] .merge-tok-type {
@@ -905,12 +1406,12 @@
 }
 
 .merge-word-diff.is-theirs {
-  background: color-mix(in srgb, var(--merge-theirs) 32%, transparent);
+  background: color-mix(in srgb, var(--merge-theirs) 24%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--merge-theirs) 55%, transparent);
 }
 
 .merge-word-diff.is-yours {
-  background: color-mix(in srgb, var(--merge-yours) 32%, transparent);
+  background: color-mix(in srgb, var(--merge-yours) 24%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--merge-yours) 55%, transparent);
 }
 
@@ -921,7 +1422,7 @@
   gap: 8px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--panel-2);
   font-size: var(--font-md);
 }
 
@@ -931,50 +1432,24 @@
 }
 
 .manual-merge-result-body {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  display: flex;
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
 
-.manual-merge-result-gutter {
-  padding: 8px 6px 8px 4px;
-  border-right: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--faint);
-  font:
-    12px/20px ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    "Liberation Mono",
-    monospace;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  user-select: none;
-  overflow: hidden;
-}
-
-.manual-merge-result-stack {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
-  background: var(--panel);
-}
-
-.manual-merge-result-highlight,
 .manual-merge-result-editor {
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-  min-height: 140px;
+  min-height: 100px;
   margin: 0;
   border: none;
   padding: 8px 10px;
   resize: none;
   tab-size: 2;
+  background: var(--panel);
+  color: var(--text);
   font:
     12px/20px ui-monospace,
     SFMono-Regular,

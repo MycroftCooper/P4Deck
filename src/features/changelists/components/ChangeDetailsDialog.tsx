@@ -348,7 +348,8 @@ function ChangeDetailsDialog({
             <h3>
               {shelvedFiles
                 ? tFor(zh ? "zh-CN" : "en-US", "pending.shelved.files.2")
-                : tFor(zh ? "zh-CN" : "en-US", "pending.files.2")}
+                : tFor(zh ? "zh-CN" : "en-US", "pending.files.2")}{" "}
+              ({value.files.length})
             </h3>
             {value.files.length ? (
               <div

@@ -12,7 +12,40 @@ export interface ConflictBlock {
 }
 
 export type ChunkDecision =
-  "unresolved" | "theirs" | "yours" | "both" | "theirsYours" | "yoursTheirs";
+  | "unresolved"
+  | "theirs"
+  | "yours"
+  | "both"
+  | "theirsYours"
+  | "yoursTheirs"
+  | "base"
+  | "edited";
+
+export interface ChunkState {
+  decision: ChunkDecision;
+  /** Custom text when `decision === "edited"`. */
+  customText?: string;
+  /** True when the user explicitly chose/edited this chunk rather than initial auto-merge. */
+  userChosen?: boolean;
+}
+
+export type ChunkStateMap = Record<number, ChunkDecision | ChunkState>;
+
+export const normalizeChunkState = (
+  chunk: ManualMergeChunk,
+  entry?: ChunkDecision | ChunkState,
+): ChunkState => {
+  if (!entry) {
+    return { decision: defaultDecisionForChunk(chunk), userChosen: false };
+  }
+  if (typeof entry === "string") {
+    return {
+      decision: entry,
+      userChosen: entry !== defaultDecisionForChunk(chunk),
+    };
+  }
+  return entry;
+};
 
 export const blocks = (value: string): ConflictBlock[] => {
   const pattern =
@@ -228,15 +261,182 @@ export const defaultDecisionForChunk = (
       ? "theirs"
       : "yours";
 
+const ensureTrailingLf = (text: string) =>
+  text.length > 0 && !text.endsWith("\n") ? `${text}\n` : text;
+
+const sameLines = (a: string[], b: string[]): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+};
+
+/**
+ * Returns the text a chunk produces for a given decision (excluding unresolved conflict markers).
+ */
+export const candidateTextForDecision = (
+  chunk: ManualMergeChunk,
+  decision: Exclude<ChunkDecision, "unresolved" | "edited">,
+): string => {
+  switch (decision) {
+    case "theirs":
+      return chunk.theirs;
+    case "yours":
+    case "both":
+      return chunk.yours;
+    case "theirsYours":
+      return ensureTrailingLf(chunk.theirs) + chunk.yours;
+    case "yoursTheirs":
+      return ensureTrailingLf(chunk.yours) + chunk.theirs;
+    case "base":
+      return chunk.base;
+  }
+};
+
+/**
+ * Lines shown in the center `Merged` column for a chunk.
+ * Following DeltaView's `MergeDocument`: an unresolved conflict displays the base lines
+ * as a muted placeholder in the Merged column (without line numbers), while saving/synthesizing
+ * emits conflict markers.
+ */
+export const mergedDisplayLinesForChunk = (
+  chunk: ManualMergeChunk,
+  entry?: ChunkDecision | ChunkState,
+): { lines: string[]; isPlaceholder: boolean; state: ChunkState } => {
+  const state = normalizeChunkState(chunk, entry);
+  if (state.decision === "unresolved") {
+    return {
+      lines: splitDisplayLines(chunk.base),
+      isPlaceholder: true,
+      state,
+    };
+  }
+  if (state.decision === "edited") {
+    return {
+      lines: splitDisplayLines(state.customText ?? ""),
+      isPlaceholder: false,
+      state,
+    };
+  }
+  return {
+    lines: splitDisplayLines(candidateTextForDecision(chunk, state.decision)),
+    isPlaceholder: false,
+    state,
+  };
+};
+
+/**
+ * Starting text when the user opens the inline chunk editor on `chunk`.
+ */
+export const initialInlineEditorTextForChunk = (
+  chunk: ManualMergeChunk,
+  entry?: ChunkDecision | ChunkState,
+): string => {
+  const state = normalizeChunkState(chunk, entry);
+  if (state.decision === "edited") {
+    return (state.customText ?? "").replace(/\r\n/g, "\n").replace(/\n$/, "");
+  }
+  if (state.decision === "unresolved") {
+    const tLines = splitDisplayLines(chunk.theirs);
+    const yLines = splitDisplayLines(chunk.yours);
+    return [...tLines, ...yLines].join("\n");
+  }
+  return splitDisplayLines(
+    candidateTextForDecision(chunk, state.decision),
+  ).join("\n");
+};
+
+/**
+ * Ported from DeltaView's `MergeDocument._classify`:
+ * When the user edits a chunk by hand, if the resulting lines match one of the known
+ * sides or combinations, classify it as that resolution; otherwise mark it as `edited`.
+ */
+export const classifyChunkEdit = (
+  chunk: ManualMergeChunk,
+  rawEditedText: string,
+): ChunkState => {
+  const normalized = rawEditedText.replace(/\r\n/g, "\n");
+  const editedLines =
+    normalized.length === 0
+      ? []
+      : normalized.endsWith("\n")
+        ? normalized.slice(0, -1).split("\n")
+        : normalized.split("\n");
+
+  if (chunk.kind !== "conflict") {
+    const autoDecision = defaultDecisionForChunk(chunk);
+    if (
+      autoDecision !== "unresolved" &&
+      autoDecision !== "edited" &&
+      sameLines(
+        editedLines,
+        splitDisplayLines(candidateTextForDecision(chunk, autoDecision)),
+      )
+    ) {
+      return { decision: autoDecision, userChosen: false };
+    }
+  }
+
+  const candidates: Array<Exclude<ChunkDecision, "unresolved" | "edited">> = [
+    "theirs",
+    "yours",
+    "theirsYours",
+    "yoursTheirs",
+    "base",
+  ];
+  for (const candidate of candidates) {
+    const candidateLines = splitDisplayLines(
+      candidateTextForDecision(chunk, candidate),
+    );
+    if (sameLines(editedLines, candidateLines)) {
+      return { decision: candidate, userChosen: true };
+    }
+  }
+
+  const hasTrailingNewline =
+    chunk.yours.endsWith("\n") ||
+    chunk.theirs.endsWith("\n") ||
+    chunk.base.endsWith("\n");
+  const customText =
+    editedLines.length === 0
+      ? ""
+      : `${editedLines.join("\n")}${hasTrailingNewline ? "\n" : ""}`;
+  return {
+    decision: "edited",
+    customText,
+    userChosen: true,
+  };
+};
+
+/**
+ * Ported from DeltaView's `MergeDocument.append`:
+ * Shift-clicking a gutter arrow appends that side's lines below what the chunk currently holds.
+ * An unresolved conflict holds nothing yet, so appending to it simply takes that side.
+ */
+export const appendChunkSide = (
+  chunk: ManualMergeChunk,
+  currentEntry: ChunkDecision | ChunkState | undefined,
+  side: "theirs" | "yours",
+): ChunkState => {
+  const current = normalizeChunkState(chunk, currentEntry);
+  if (current.decision === "unresolved") {
+    return { decision: side, userChosen: true };
+  }
+  const currentLines = mergedDisplayLinesForChunk(chunk, current).lines;
+  const sideLines = splitDisplayLines(
+    side === "theirs" ? chunk.theirs : chunk.yours,
+  );
+  return classifyChunkEdit(chunk, [...currentLines, ...sideLines].join("\n"));
+};
+
 export const synthesizeFromChunks = (
   chunks: ManualMergeChunk[],
-  decisions: Record<number, ChunkDecision>,
+  decisions: ChunkStateMap,
   lineEnding: string,
 ): string => {
   let conflictNumber = 0;
   let output = "";
-  const ensureTrailingLf = (text: string) =>
-    text.length > 0 && !text.endsWith("\n") ? `${text}\n` : text;
   const appendPart = (part: string) => {
     if (!part) return;
     if (output.length > 0 && !output.endsWith("\n")) {
@@ -246,11 +446,16 @@ export const synthesizeFromChunks = (
   };
 
   for (const chunk of chunks) {
-    const decision = decisions[chunk.id] ?? defaultDecisionForChunk(chunk);
+    const state = normalizeChunkState(chunk, decisions[chunk.id]);
+    const decision = state.decision;
     if (chunk.kind === "conflict") {
       conflictNumber += 1;
     }
-    if (decision === "theirs") {
+    if (decision === "edited") {
+      appendPart(state.customText ?? "");
+    } else if (decision === "base") {
+      appendPart(chunk.base);
+    } else if (decision === "theirs") {
       appendPart(chunk.theirs);
     } else if (decision === "yours" || decision === "both") {
       appendPart(chunk.yours);
@@ -315,13 +520,18 @@ export interface ChunkResultRange {
 
 export const computeChunkResultRanges = (
   chunks: ManualMergeChunk[],
-  decisions: Record<number, ChunkDecision>,
+  decisions: ChunkStateMap,
 ): ChunkResultRange[] => {
   let cursor = 0;
   return chunks.map((c) => {
-    const d = decisions[c.id] ?? defaultDecisionForChunk(c);
+    const state = normalizeChunkState(c, decisions[c.id]);
+    const d = state.decision;
     let count = 0;
-    if (d === "theirs") {
+    if (d === "edited") {
+      count = splitDisplayLines(state.customText ?? "").length;
+    } else if (d === "base") {
+      count = splitDisplayLines(c.base).length;
+    } else if (d === "theirs") {
       count = splitDisplayLines(c.theirs).length;
     } else if (d === "yours" || d === "both") {
       count = splitDisplayLines(c.yours).length;
@@ -329,10 +539,8 @@ export const computeChunkResultRanges = (
       count =
         splitDisplayLines(c.theirs).length + splitDisplayLines(c.yours).length;
     } else {
-      count =
-        3 +
-        splitDisplayLines(c.yours).length +
-        splitDisplayLines(c.theirs).length;
+      // Unresolved conflict lines are not numbered in the Merged pane (placeholder only).
+      count = 0;
     }
     const range: ChunkResultRange = {
       chunkId: c.id,

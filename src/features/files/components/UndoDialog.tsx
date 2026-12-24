@@ -132,6 +132,9 @@ export function UndoDialog({
                   "files.undo.did.not.complete.cleanly.partial",
                 ),
           );
+          if (lifecycle.outcome === "succeeded") {
+            onDismiss();
+          }
         }
       }
     } catch (error) {
