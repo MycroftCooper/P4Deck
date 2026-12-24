@@ -294,6 +294,7 @@ export function ManualMergeEditor({
     "manualMerge",
   );
   const conflicts = useMemo(() => blocks(result), [result]);
+  const unresolvedCount = conflicts.length;
   const chunks = useMemo(
     () => (session ? deriveChunksFromSession(session) : []),
     [session],
@@ -680,7 +681,66 @@ export function ManualMergeEditor({
     });
   };
 
-  const save = async () => {
+  const executeResolveWithToken = async (
+    token: string,
+    resultDigest: string,
+    requestEpoch: number,
+    requestConnection: string,
+  ) => {
+    if (!session) return;
+    const operationId = crypto.randomUUID();
+    beginMergeIntent({
+      kind: "manualMergeResolve",
+      operationId,
+      targetKey: connectionKey,
+    });
+    try {
+      const raw: unknown = await backend.confirmManualMergeResolve({
+        token,
+        sessionId: session.sessionId,
+        resultDigest,
+        acknowledge: true,
+        operationId,
+      });
+      settleMergeIntent(operationId);
+      if (
+        requestEpoch !== epoch.current ||
+        requestConnection !== activeConnection.current
+      )
+        return;
+      const lifecycle = lifecycleOf(raw);
+      const value =
+        unwrapMergeLegacy<WorkflowResult>(raw) ?? (raw as WorkflowResult);
+      if (
+        lifecycle &&
+        lifecycle.state !== "legacy" &&
+        !mergeResolveSucceeded(lifecycle)
+      ) {
+        const remaining = mergeRemaining(lifecycle);
+        setMessage(
+          `${lifecycle.message}${
+            remaining.length
+              ? ` · ${t("files.still.unresolved.unproven")}: ${remaining.map((f) => f.depotPath).join(", ")}`
+              : ""
+          }`,
+        );
+        return;
+      }
+      setMessage(value.message);
+      await publishWorkflowResult(value, session.target, connectionKey);
+      onFinished?.(value);
+      if (detachedPage && isTauri()) {
+        void requestGuardedClose("window").catch(() => undefined);
+      }
+    } catch (cause) {
+      settleMergeIntent(operationId);
+      throw cause;
+    }
+  };
+
+  const save = async ({
+    andResolve = false,
+  }: { andResolve?: boolean } = {}) => {
     if (!session || busy || externalBusy) return;
     if (editingChunkId !== undefined) {
       const activeChunk = chunks.find((c) => c.id === editingChunkId);
@@ -742,6 +802,8 @@ export function ManualMergeEditor({
         operationId,
         targetKey: connectionKey,
       });
+      let savedValue: ManualMergeSaveResult | undefined;
+      let saveCommitted = false;
       try {
         const raw: unknown = await backend.confirmManualMergeSave({
           token: currentValidation.token!,
@@ -764,6 +826,8 @@ export function ManualMergeEditor({
         const committed = lifecycle
           ? mergeSaveCommitted(lifecycle)
           : value.outcome === "succeeded";
+        savedValue = value;
+        saveCommitted = committed;
         setSaveResult(
           committed
             ? value
@@ -792,6 +856,19 @@ export function ManualMergeEditor({
         settleMergeIntent(operationId);
         throw cause;
       }
+      if (andResolve && saveCommitted && savedValue?.resolveToken) {
+        if (
+          requestEpoch !== epoch.current ||
+          requestConnection !== activeConnection.current
+        )
+          return;
+        await executeResolveWithToken(
+          savedValue.resolveToken,
+          savedValue.resultDigest,
+          requestEpoch,
+          requestConnection,
+        );
+      }
     } catch (cause) {
       if (
         requestEpoch === epoch.current &&
@@ -813,54 +890,16 @@ export function ManualMergeEditor({
     if (!session || !saveResult?.resolveToken || busy || externalBusy) return;
     const requestEpoch = epoch.current;
     const requestConnection = connectionKey;
-    const operationId = crypto.randomUUID();
-    beginMergeIntent({
-      kind: "manualMergeResolve",
-      operationId,
-      targetKey: connectionKey,
-    });
     setBusy(true);
     setMessage("");
     try {
-      const raw: unknown = await backend.confirmManualMergeResolve({
-        token: saveResult.resolveToken,
-        sessionId: session.sessionId,
-        resultDigest: saveResult.resultDigest,
-        acknowledge: true,
-        operationId,
-      });
-      settleMergeIntent(operationId);
-      if (
-        requestEpoch !== epoch.current ||
-        requestConnection !== activeConnection.current
-      )
-        return;
-      const lifecycle = lifecycleOf(raw);
-      const value =
-        unwrapMergeLegacy<WorkflowResult>(raw) ?? (raw as WorkflowResult);
-      if (
-        lifecycle &&
-        lifecycle.state !== "legacy" &&
-        !mergeResolveSucceeded(lifecycle)
-      ) {
-        const remaining = mergeRemaining(lifecycle);
-        setMessage(
-          `${lifecycle.message}${
-            remaining.length
-              ? ` · ${t("files.still.unresolved.unproven")}: ${remaining.map((f) => f.depotPath).join(", ")}`
-              : ""
-          }`,
-        );
-        return;
-      }
-      setMessage(value.message);
-      await publishWorkflowResult(value, session.target, connectionKey);
-      onFinished?.(value);
-      if (detachedPage && isTauri()) {
-        void requestGuardedClose("window").catch(() => undefined);
-      }
+      await executeResolveWithToken(
+        saveResult.resolveToken,
+        saveResult.resultDigest,
+        requestEpoch,
+        requestConnection,
+      );
     } catch (cause) {
-      settleMergeIntent(operationId);
       if (
         requestEpoch === epoch.current &&
         requestConnection === activeConnection.current
@@ -873,6 +912,14 @@ export function ManualMergeEditor({
       )
         setBusy(false);
     }
+  };
+
+  const saveAndResolve = async () => {
+    if (saveResult?.resolveToken) {
+      await resolve();
+      return;
+    }
+    await save({ andResolve: true });
   };
 
   const runExternalMergeTool = async () => {
@@ -2072,23 +2119,25 @@ export function ManualMergeEditor({
         )}
         <div className="merge-actions-spacer" />
         <button
-          className="merge-primary-btn"
-          disabled={
-            busy || externalBusy || conflicts.length > 0 || !!saveResult
-          }
+          type="button"
+          className="merge-pill-btn"
+          disabled={busy || externalBusy || unresolvedCount > 0 || !!saveResult}
           onClick={() => void save()}
         >
           {t("files.confirm.atomic.save")}
         </button>
-        {saveResult?.resolveToken && (
-          <button
-            className="merge-primary-btn"
-            disabled={busy || externalBusy}
-            onClick={() => void resolve()}
-          >
-            {t("files.mark.resolved.and.verify")}
-          </button>
-        )}
+        <button
+          type="button"
+          className="merge-primary-btn"
+          disabled={
+            busy ||
+            externalBusy ||
+            (unresolvedCount > 0 && !saveResult?.resolveToken)
+          }
+          onClick={() => void saveAndResolve()}
+        >
+          {t("files.mark.resolved.and.verify")}
+        </button>
       </div>
       {externalNotice && (
         <DialogNotice error={externalNotice.error}>

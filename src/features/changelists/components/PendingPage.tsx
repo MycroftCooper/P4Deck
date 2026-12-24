@@ -1871,16 +1871,51 @@ export function PendingPage({
                     {change.files.some(
                       (file) => file.resolve === "unresolved",
                     ) && (
-                      <span
+                      <button
+                        type="button"
                         className="pending-resolve-badge"
-                        role="img"
-                        title={translate(
-                          "pending.changelist.has.files.that.need",
-                        )}
+                        disabled={!!unavailable}
+                        title={
+                          unavailable ??
+                          translate("pending.changelist.has.files.that.need")
+                        }
                         aria-label={translate("pending.needs.resolve")}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          const nodes: WorkspaceNode[] = change.files
+                            .filter((file) => file.resolve === "unresolved")
+                            .map((file) => ({
+                              id: file.depotPath,
+                              name: file.depotPath.split("/").pop()!,
+                              kind: "file",
+                              depotPath: file.depotPath,
+                              absolutePath: pendingLocalPath(
+                                file,
+                                menuEnvironment.runtime.context,
+                              ),
+                              relativePath: pendingFilePath(
+                                file,
+                                menuEnvironment.runtime.context,
+                              ),
+                              state: "conflicted",
+                              changelistId: change.id,
+                            }));
+                          if (nodes.length)
+                            run(
+                              "resolve",
+                              {
+                                type: "file",
+                                node: nodes[0],
+                                nodes,
+                                scopeLabel: `${label} · ${translate("pending.needs.resolve")}`,
+                              },
+                              event.currentTarget,
+                            );
+                        }}
+                        onKeyDown={(event) => event.stopPropagation()}
                       >
                         !
-                      </span>
+                      </button>
                     )}
                     <b>
                       {change.files.length} {t.files}

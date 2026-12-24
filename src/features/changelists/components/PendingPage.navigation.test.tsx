@@ -311,6 +311,7 @@ it("runs header actions for the entire clicked CL despite file filters, and disa
       depotPath: "//depot/a.cs",
       clientPath: "//workspace/a.cs",
       action: "edit",
+      resolve: "unresolved" as const,
     },
     {
       depotPath: "//depot/new.txt",
@@ -321,6 +322,7 @@ it("runs header actions for the entire clicked CL despite file filters, and disa
       depotPath: "//depot/old.txt",
       clientPath: "//workspace/old.txt",
       action: "move/delete",
+      resolve: "unresolved" as const,
     },
   ];
   backend.queryPendingChanges.mockImplementation((query) =>
@@ -407,6 +409,37 @@ it("runs header actions for the entire clicked CL despite file filters, and disa
     revert,
   );
   expect(host.querySelector(".pending-body")).toBeTruthy();
+  const resolveBadge = host.querySelector<HTMLButtonElement>(
+    '[data-pending-change="202"] .pending-resolve-badge',
+  )!;
+  expect(resolveBadge.disabled).toBe(false);
+  await act(async () => resolveBadge.click());
+  expect(run).toHaveBeenLastCalledWith(
+    "resolve",
+    {
+      type: "file",
+      scopeLabel: "CL 202 · Needs resolve",
+      node: expect.objectContaining({
+        depotPath: "//depot/a.cs",
+        state: "conflicted",
+        changelistId: 202,
+      }),
+      nodes: [
+        expect.objectContaining({
+          depotPath: "//depot/a.cs",
+          state: "conflicted",
+          changelistId: 202,
+        }),
+        expect.objectContaining({
+          depotPath: "//depot/old.txt",
+          state: "conflicted",
+          changelistId: 202,
+        }),
+      ],
+    },
+    resolveBadge,
+  );
+  expect(host.querySelector(".pending-body")).toBeTruthy();
   const unchanged = host.querySelector<HTMLButtonElement>(
     '[aria-label="Revert unchanged CL 202"]',
   )!;
@@ -448,6 +481,7 @@ it("runs header actions for the entire clicked CL despite file filters, and disa
   expect(
     [
       ...host.querySelectorAll<HTMLButtonElement>(".pending-cl-actions button"),
+      ...host.querySelectorAll<HTMLButtonElement>(".pending-resolve-badge"),
     ].every((button) => button.disabled),
   ).toBe(true);
 });

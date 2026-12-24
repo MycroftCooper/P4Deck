@@ -198,9 +198,7 @@ it("connects the shared submit dialog to preflight and confirmation adapters", a
   expect(confirmation.operationId).toMatch(
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
   );
-  expect(document.body.textContent).toContain("提交结果（权威）");
-  expect(document.body.textContent).toContain("CL 42");
-  expect(document.body.textContent).toContain("Submitted as CL 42");
+  expect(document.querySelector("dialog")).toBeNull();
 });
 
 const submitConnection = {
@@ -299,9 +297,7 @@ it("recovers an unconfirmed submit by the SAME operation id and shows authority"
     operationId: confirmation.operationId,
     connection: submitConnection,
   });
-  expect(document.body.textContent).toContain("提交结果（权威）");
-  expect(document.body.textContent).toContain("CL 42");
-  expect(document.body.textContent).not.toContain("结果不确定");
+  expect(document.querySelector("dialog")).toBeNull();
 });
 
 it("keeps a lost submit uncertain when the receipt has no settled result", async () => {

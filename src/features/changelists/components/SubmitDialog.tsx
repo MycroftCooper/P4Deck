@@ -270,7 +270,9 @@ export function SubmitDialog(props: Props) {
             ? "unknown"
             : "failed",
       );
-      if (life.state !== "submitted") {
+      if (life.state === "submitted") {
+        props.onDismiss();
+      } else {
         requestDesktopAttention({
           key: `submit-result:${origin.id}:${life.operationId ?? life.state}`,
           title: t("pending.submit.needs.attention"),

@@ -966,11 +966,17 @@
   height: 14px;
   justify-self: start;
   overflow: hidden;
-  /* The header's generic span rule sets a muted foreground; the warning badge must stay
+  padding: 0 2px;
+  border-radius: 3px;
+  cursor: pointer;
+  /* The header's generic span/button rule sets a muted/transparent foreground; the warning badge must stay
      white-on-red or the exclamation disappears. */
   color: var(--white);
   background: var(--badge-danger);
   line-height: 1;
+}
+.pending-card > header > .pending-resolve-badge:disabled {
+  cursor: not-allowed;
 }
 .pending-resolve-badge {
   display: inline-flex;
@@ -988,6 +994,7 @@
   font-size: var(--font-sm);
   font-weight: 700;
   line-height: 1;
+  cursor: pointer;
 }
 
 /* The narrow-screen card header must live here, next to the unconditional
