@@ -2886,3 +2886,276 @@ export interface IntegrationTraceBatch {
   warnings: string[];
   readAt: number;
 }
+
+export interface LocalizedPluginText {
+  "zh-CN": string;
+  "en-US": string;
+}
+
+export interface PluginActivationRule {
+  serverGlob?: string;
+  streamGlob?: string;
+}
+
+export type PluginPanelScope = "global" | "changelist" | "file";
+
+export interface PluginPanelContribution {
+  id: string;
+  title: LocalizedPluginText;
+  entry: string;
+  scope: PluginPanelScope;
+  singleton?: boolean;
+}
+
+export type PluginContextMenuSlot =
+  | "submitted.changelist"
+  | "pending.changelist"
+  | "workspace.file"
+  | "depot.file";
+
+export interface PluginContextMenuContribution {
+  id: string;
+  slot: PluginContextMenuSlot;
+  title: LocalizedPluginText;
+  panelId?: string;
+  externalToolId?: string;
+}
+
+export interface PluginExternalToolContribution {
+  id: string;
+  title: LocalizedPluginText;
+  executable: string;
+  args: string[];
+  effects?: string[];
+}
+
+export interface PluginAuthConfig {
+  label: LocalizedPluginText;
+  urls: string[];
+}
+
+export interface PluginContributions {
+  panels: PluginPanelContribution[];
+  contextMenus: PluginContextMenuContribution[];
+  externalTools: PluginExternalToolContribution[];
+}
+
+export type PluginSourceKind = "builtin" | "user" | "workspace";
+
+export interface PluginDescriptor {
+  id: string;
+  name: LocalizedPluginText;
+  version: string;
+  author?: string;
+  description?: LocalizedPluginText;
+  icon?: string;
+  source: PluginSourceKind;
+  directory: string;
+  enabled: boolean;
+  activeForCurrentServer: boolean;
+  activation: PluginActivationRule;
+  permissions: string[];
+  auth?: PluginAuthConfig;
+  contributes: PluginContributions;
+  validationErrors: string[];
+}
+
+export interface MarketDeclaration {
+  title: LocalizedPluginText;
+}
+
+export interface MarketSortKeyDeclaration {
+  title: LocalizedPluginText;
+  order: "asc" | "desc";
+}
+
+export interface MarketIndexMetadata {
+  categories: Record<string, MarketDeclaration>;
+  labels: Record<string, MarketDeclaration>;
+  sortKeys: Record<string, MarketSortKeyDeclaration>;
+}
+
+export interface MarketPluginMetadata {
+  category?: string;
+  keywords: string[];
+  labels: string[];
+  sortKeys?: Record<string, number>;
+}
+
+export interface MarketRepository {
+  url: string;
+  directory?: string;
+}
+
+export interface MarketSource {
+  type: "npm" | "git" | "archive" | "path";
+  url?: string;
+  registry?: string;
+  commit?: string;
+  path?: string;
+}
+
+export interface MarketVersion {
+  version: string;
+  publishTimestamp: number;
+  source: MarketSource;
+  engines?: { p4deck?: string; dsh?: string };
+}
+
+export type MarketInstallationStatus =
+  "not-installed" | "installed" | "update-available" | "provided";
+
+export interface MarketInstallation {
+  status: MarketInstallationStatus;
+  installedVersion?: string;
+}
+
+export interface MarketListingVersion extends MarketVersion {
+  installSpec: string;
+  compatible: boolean;
+}
+
+export interface MarketListingEntry {
+  id: string;
+  name: string;
+  title?: LocalizedPluginText;
+  description?: LocalizedPluginText;
+  icon?: string;
+  author?: string;
+  homepage?: string;
+  repository?: MarketRepository;
+  metadata: MarketPluginMetadata;
+  versions: MarketListingVersion[];
+  defaultVersion?: string;
+  installation: MarketInstallation;
+}
+
+export interface MarketIndexSummary {
+  url: string;
+  title?: LocalizedPluginText;
+  description?: LocalizedPluginText;
+  error?: string;
+}
+
+export interface MarketSearchQuery {
+  text?: string;
+  category?: string | null;
+  labels?: string[];
+  sort?: "index" | "relevance" | "published";
+  direction?: "asc" | "desc";
+  offset?: number;
+  limit?: number;
+  refresh?: boolean;
+}
+
+export interface MarketSearchResult {
+  url: string;
+  title: LocalizedPluginText;
+  description?: LocalizedPluginText;
+  metadata: MarketIndexMetadata;
+  fetchedAt: number;
+  entries: MarketListingEntry[];
+  total: number;
+  nextOffset: number | null;
+}
+
+export interface PluginDetailDocument {
+  status: "found" | "none";
+  origin?: "locale" | "readme" | "repository";
+  markdown?: string;
+}
+
+export interface PluginOverview {
+  plugins: PluginDescriptor[];
+  userDirectories: string[];
+  teamRelativePath: string;
+  marketIndexes?: MarketIndexSummary[];
+}
+
+export type ConfigurePluginAction =
+  | "setEnabled"
+  | "addDirectory"
+  | "removeDirectory"
+  | "setTeamRelativePath"
+  | "addMarketIndex"
+  | "removeMarketIndex"
+  | "installPlugin"
+  | "uninstallPlugin";
+
+export interface ConfigurePluginRequest {
+  action: ConfigurePluginAction;
+  pluginId?: string;
+  enabled?: boolean;
+  directory?: string;
+  relativePath?: string;
+  indexUrl?: string;
+  spec?: string;
+  version?: string;
+}
+
+export interface LoadPluginPanelRequest {
+  pluginId: string;
+  panelId: string;
+}
+
+export interface LoadedPluginPanel {
+  pluginId: string;
+  panelId: string;
+  pluginName: LocalizedPluginText;
+  title: LocalizedPluginText;
+  scope: PluginPanelScope;
+  html: string;
+  permissions: string[];
+  auth?: PluginAuthConfig;
+}
+
+export interface PluginP4ReadonlyRequest {
+  pluginId: string;
+  subcommand: string;
+  args: string[];
+  operationId?: string;
+}
+
+export interface PluginP4ReadonlyResult {
+  subcommand: string;
+  records: Record<string, unknown>[];
+  warnings: string[];
+  operationId: string;
+}
+
+export type PluginBridgeRequestKind =
+  | "siteBridge"
+  | "netFetch"
+  | "openAuth"
+  | "externalTool"
+  | "searchMarket"
+  | "readPluginDetail";
+
+export interface PluginBridgeRequest {
+  pluginId: string;
+  kind: PluginBridgeRequestKind;
+  site?: string;
+  service?: string;
+  method?: string;
+  params?: unknown;
+  url?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  toolId?: string;
+  changeId?: number;
+  paths?: string[];
+  indexUrl?: string;
+  marketQuery?: MarketSearchQuery;
+  locale?: string;
+}
+
+export type PluginBridgeErrorCode =
+  "authExpired" | "permissionDenied" | "timeout" | "offline" | "failed";
+
+export interface PluginBridgeResponse {
+  ok: boolean;
+  status?: number;
+  data?: unknown;
+  error?: PluginBridgeErrorCode;
+  message?: string;
+}

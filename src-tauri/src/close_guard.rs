@@ -477,9 +477,10 @@ mod tests {
         // 115 previous business commands + MERGE-01 external merge
         // (detect_external_merge_tool, run_external_merge) + GETLATEST-DIRECT
         // (sync_latest) + RESOLVE-STATS (resolve_stats) + SETTINGS-ABOUT
-        // (open_external_url). Every command must keep taking `_admission`;
+        // (open_external_url) + PLG-01..07 plugin platform (5 commands).
+        // Every command must keep taking `_admission`;
         // never bypass the host admission check.
-        assert_eq!(commands.len(), 120);
+        assert_eq!(commands.len(), 125);
         for command in commands {
             let signature = command.split('{').next().unwrap();
             assert!(

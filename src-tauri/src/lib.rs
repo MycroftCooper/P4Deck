@@ -21,6 +21,7 @@ use app::connection_setup_service::ConnectionSetupService;
 use app::diagnostics::DiagnosticService;
 use app::file_lock_service::FileLockService;
 use app::file_service::FileService;
+use app::plugin_service::PluginService;
 use app::rename_service::RenameService;
 use app::search_service::GlobalSearchService;
 use app::status_cache::{shared_default, StatusCache};
@@ -67,6 +68,7 @@ pub(crate) struct AppState {
     pub branch_mappings: Arc<BranchMappingService>,
     pub stream_switch: Arc<StreamSwitchService>,
     pub vfs: Arc<VfsService>,
+    pub plugins: Arc<PluginService>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -177,6 +179,11 @@ pub fn run() {
                 P4VfsRepository::new(runner.clone()),
                 contexts.clone(),
             ));
+            let plugins = Arc::new(PluginService::new(
+                data_dir.clone(),
+                runner.clone(),
+                contexts.clone(),
+            ));
             let stream_switch = Arc::new(StreamSwitchService::new(runner.clone(), contexts));
             app.manage(AppState {
                 selected_submit: app::selected_submit::Host::open(
@@ -205,6 +212,7 @@ pub fn run() {
                 branch_mappings,
                 stream_switch,
                 vfs,
+                plugins,
             });
             Ok(())
         })
@@ -330,6 +338,11 @@ pub fn run() {
             ipc::commands::confirm_manual_merge_resolve,
             ipc::commands::detect_external_merge_tool,
             ipc::commands::run_external_merge,
+            ipc::commands::list_plugins,
+            ipc::commands::configure_plugin,
+            ipc::commands::load_plugin_panel,
+            ipc::commands::run_plugin_p4_readonly,
+            ipc::commands::invoke_plugin_bridge,
             ipc::commands::get_server_status,
             ipc::commands::check_server_status,
         ])

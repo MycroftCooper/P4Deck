@@ -2,8 +2,16 @@ import { t as translate, useIsZh } from "../../../shared/i18n";
 import { submittedTags, matchesSubmittedTags } from "../submittedTags";
 import { isStreamList } from "../../browsers/components/ReadOnlyPages";
 import { useSnapshotQuery } from "../../../shared/cache/useSnapshotQuery";
-import { FileText } from "lucide-react";
+import { FileText, GitBranch } from "lucide-react";
 import { SubmittedReportDialog } from "./SubmittedReportDialog";
+import { useChangeDetails } from "./ChangeDetailsDialog";
+import { useOptionalMenuEnvironment } from "../../../app/context-menu/environment";
+import { PluginPanelHost } from "../../plugins/PluginPanelHost";
+import {
+  getSubmittedChangelistPluginActions,
+  usePlugins,
+} from "../../plugins/usePlugins";
+import type { PluginSelectionTarget } from "../../plugins/pluginBridge";
 import {
   classifySubmission,
   submissionKinds,
@@ -720,6 +728,35 @@ export function SubmittedPage({
     void runQuery(current.base, current.key, cursor, true);
   }
 
+  const openChangeDetails = useChangeDetails();
+  const menuEnv = useOptionalMenuEnvironment();
+  const { overview: pluginOverview } = usePlugins(
+    `${runtime.context.server}:${runtime.context.client}:${runtime.contextGeneration}`,
+  );
+  const changelistPluginActions = useMemo(
+    () => getSubmittedChangelistPluginActions(pluginOverview, zh),
+    [pluginOverview, zh],
+  );
+  const [activePluginPanel, setActivePluginPanel] = useState<{
+    pluginId: string;
+    panelId: string;
+  } | null>(null);
+  const selectedChange = useMemo(
+    () =>
+      changes.find((item) => item.id === selected) ??
+      visibleChanges.find((item) => item.id === selected) ??
+      null,
+    [changes, visibleChanges, selected],
+  );
+  const pluginTarget = useMemo<PluginSelectionTarget>(
+    () => ({
+      kind: selected !== null ? "changelist" : "none",
+      changeId: selected,
+      changelist: selectedChange,
+    }),
+    [selected, selectedChange],
+  );
+
   return (
     <div className="submitted-page">
       <ChangelistPage
@@ -729,6 +766,50 @@ export function SubmittedPage({
         traceCandidates={changes}
         loading={loading}
         loadingMore={loadingMore}
+        pluginActions={changelistPluginActions}
+        onOpenPluginPanel={(pluginId, panelId, change) => {
+          setSelected(change.id);
+          setActivePluginPanel({ pluginId, panelId });
+        }}
+        sidePanel={
+          activePluginPanel ? (
+            <PluginPanelHost
+              pluginId={activePluginPanel.pluginId}
+              panelId={activePluginPanel.panelId}
+              runtime={runtime}
+              zh={zh}
+              theme={menuEnv?.preferences.theme}
+              target={pluginTarget}
+              onClose={() => setActivePluginPanel(null)}
+              onInspectChangelist={(changeId) =>
+                openChangeDetails?.({
+                  kind: "submitted",
+                  changeId,
+                  onLoaded: detailLoaded,
+                })
+              }
+              onOpenDiff={(req) => {
+                if (req.depotPath && menuEnv?.openComparison && req.revision) {
+                  menuEnv.openComparison(req.depotPath, {
+                    left: req.previousRevision ?? Math.max(1, req.revision - 1),
+                    right: req.revision,
+                  });
+                } else if (req.depotPath && menuEnv?.openFilePage) {
+                  menuEnv.openFilePage("diff", {
+                    id: req.depotPath,
+                    name: req.depotPath.split("/").pop() || req.depotPath,
+                    kind: "file",
+                    absolutePath: req.depotPath,
+                    relativePath: req.depotPath,
+                    depotPath: req.depotPath,
+                    state: "controlled",
+                    headRevision: req.revision,
+                  });
+                }
+              }}
+            />
+          ) : undefined
+        }
         pageActions={
           <>
             <SubmittedGoTo zh={zh} />
@@ -743,12 +824,43 @@ export function SubmittedPage({
               <FileText size={15} aria-hidden="true" />
               <span>{translate("pending.weekly.report.prompt")}</span>
             </button>
+            {changelistPluginActions.map((pluginAction) => {
+              const isOpen =
+                activePluginPanel?.pluginId === pluginAction.pluginId &&
+                activePluginPanel?.panelId === pluginAction.panelId;
+              return (
+                <button
+                  key={`${pluginAction.pluginId}:${pluginAction.panelId}`}
+                  type="button"
+                  className="secondary"
+                  aria-pressed={isOpen}
+                  title={pluginAction.label}
+                  aria-label={pluginAction.label}
+                  data-testid={`submitted-plugin-btn-${pluginAction.panelId}`}
+                  onClick={() =>
+                    setActivePluginPanel((current) =>
+                      current?.pluginId === pluginAction.pluginId &&
+                      current?.panelId === pluginAction.panelId
+                        ? null
+                        : {
+                            pluginId: pluginAction.pluginId,
+                            panelId: pluginAction.panelId,
+                          },
+                    )
+                  }
+                >
+                  <GitBranch size={15} aria-hidden="true" />
+                  <span>{pluginAction.label}</span>
+                </button>
+              );
+            })}
           </>
         }
         resultSummary={
           <small title={translate("pending.filters.loaded.records.load.more")}>
             {zh
-              ? `已加载 ${changes.length} 条中显示 ${visibleChanges.length} 条`
+              ? /* i18n-exempt: legacy baseline summary */
+                `已加载 ${changes.length} 条中显示 ${visibleChanges.length} 条`
               : `Showing ${visibleChanges.length} of ${changes.length} loaded`}
           </small>
         }

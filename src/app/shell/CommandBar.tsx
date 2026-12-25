@@ -27,6 +27,7 @@ import {
 import type { OperationConfirmation } from "../dialogs/OperationConfirmDialog";
 import {
   Settings,
+  Puzzle,
   ArrowRight,
   ClipboardPaste,
   CloudDownload,
@@ -153,6 +154,7 @@ const groups: {
 interface Props {
   navigationActions?: ReactNode;
   settingsActive?: boolean;
+  pluginsActive?: boolean;
   onBusyChange(value: boolean): void;
   onOpenOperations(error?: string): void;
   registerCommand(
@@ -173,6 +175,7 @@ interface Props {
 export function CommandBar({
   navigationActions,
   settingsActive,
+  pluginsActive,
   zh,
   runtime,
   connectionKey,
@@ -1138,6 +1141,18 @@ export function CommandBar({
         {navigationActions && (
           <div className="command-navigation-slot">{navigationActions}</div>
         )}
+        <button
+          type="button"
+          className="command-settings command-plugins"
+          data-testid="toolbar-open-plugins"
+          aria-current={pluginsActive ? "page" : undefined}
+          title={t("plugins.title")}
+          aria-label={t("plugins.title")}
+          onClick={() => openPage("plugins")}
+        >
+          <Puzzle size={17} aria-hidden="true" />
+          <span>{t("plugins.title")}</span>
+        </button>
         <button
           type="button"
           className="command-settings"

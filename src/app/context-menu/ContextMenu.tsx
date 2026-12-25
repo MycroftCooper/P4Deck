@@ -343,6 +343,7 @@ export function useContextMenu() {
       title?: string;
       onOpen?: () => void;
       resolve?: () => Promise<MenuBindings>;
+      extraItems?: MenuItem[];
     } = {},
   ) => {
     const trigger = (event: MenuTriggerEvent) => {
@@ -354,9 +355,10 @@ export function useContextMenu() {
       // Capture bindings before selection updates; actions must not consult a later global target.
       const bindings = getBindings();
       options.onOpen?.();
+      const extraItems = options.extraItems ?? [];
       open({
         title: options.title ?? menuCatalog[object].title,
-        items: buildMenu(object, bindings),
+        items: [...buildMenu(object, bindings), ...extraItems],
         x: "clientX" in event && event.clientX ? event.clientX : box.left + 12,
         y:
           "clientY" in event && event.clientY
@@ -364,8 +366,13 @@ export function useContextMenu() {
             : box.top + Math.min(box.height, 32),
         source,
         resolve: options.resolve
-          ? async () =>
-              buildMenu(object, { ...bindings, ...(await options.resolve!()) })
+          ? async () => [
+              ...buildMenu(object, {
+                ...bindings,
+                ...(await options.resolve!()),
+              }),
+              ...extraItems,
+            ]
           : undefined,
       });
     };

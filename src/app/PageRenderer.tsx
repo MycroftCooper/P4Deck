@@ -78,6 +78,11 @@ const SettingsPage = lazy(() =>
     default: m.SettingsPage,
   })),
 );
+const PluginsPage = lazy(() =>
+  import("../features/plugins/PluginsPage").then((m) => ({
+    default: m.PluginsPage,
+  })),
+);
 const ToolPanel = lazy(() =>
   import("../features/tools/ToolPanel").then((m) => ({
     default: m.ToolPanel,
@@ -157,6 +162,7 @@ function Content({
   if (
     (!runtime.context.server.trim() || !runtime.context.user.trim()) &&
     page !== "settings" &&
+    page !== "plugins" &&
     page !== "p4log"
   )
     return (
@@ -173,6 +179,7 @@ function Content({
       runtime.connection.state === "notTested") &&
     !cacheFirst &&
     page !== "settings" &&
+    page !== "plugins" &&
     page !== "p4log"
   )
     return (
@@ -185,6 +192,7 @@ function Content({
     !cacheFirst &&
     page !== "files" &&
     page !== "settings" &&
+    page !== "plugins" &&
     page !== "p4log" &&
     page !== "terminal"
   ) {
@@ -362,6 +370,15 @@ function Content({
           onLocale={setLocale}
           ui={ui}
           onUi={setUi}
+        />
+      );
+    case "plugins":
+      return (
+        <PluginsPage
+          key={connectionKey}
+          runtime={runtime}
+          zh={zh}
+          onOpenPage={onOpenPage}
         />
       );
     case "terminal":

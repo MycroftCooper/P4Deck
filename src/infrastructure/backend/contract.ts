@@ -439,4 +439,17 @@ export interface Backend {
   >;
   detectExternalMergeTool(): Promise<ExternalMergeToolInfo>;
   runExternalMerge(request: ExternalMergeRequest): Promise<ExternalMergeResult>;
+  listPlugins(): Promise<import("../../shared/contracts").PluginOverview>;
+  configurePlugin(
+    request: import("../../shared/contracts").ConfigurePluginRequest,
+  ): Promise<import("../../shared/contracts").PluginOverview>;
+  loadPluginPanel(
+    request: import("../../shared/contracts").LoadPluginPanelRequest,
+  ): Promise<import("../../shared/contracts").LoadedPluginPanel>;
+  runPluginP4Readonly(
+    request: import("../../shared/contracts").PluginP4ReadonlyRequest,
+  ): Promise<import("../../shared/contracts").PluginP4ReadonlyResult>;
+  invokePluginBridge(
+    request: import("../../shared/contracts").PluginBridgeRequest,
+  ): Promise<import("../../shared/contracts").PluginBridgeResponse>;
 }

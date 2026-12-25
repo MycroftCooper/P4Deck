@@ -13,6 +13,7 @@ import {
   Columns2,
   FolderArchive,
   Settings,
+  Puzzle,
   Eye,
   type LucideIcon,
 } from "lucide-react";
@@ -35,5 +36,6 @@ export const pageIcons: Record<PageId, LucideIcon> = {
   shelf: FolderArchive,
   revgraph: GitBranch,
   settings: Settings,
+  plugins: Puzzle,
   preview: Eye,
 };

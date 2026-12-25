@@ -36,6 +36,7 @@ export const pageDefinitions = {
   shelf: { key: "shell.shelf.detail", scope: "file", target: "depot" },
   revgraph: { key: "files.revGraph", scope: "file", target: "depot" },
   settings: { key: "shell.settings", scope: "global", target: "depot" },
+  plugins: { key: "plugins.title", scope: "global", target: "depot" },
   preview: { key: "shell.preview", scope: "file", target: "local" },
 } as const satisfies Record<
   string,
@@ -178,12 +179,14 @@ export const activityPageIds = pageIds.filter(
     PageId,
     | FilePageId
     | "settings"
+    | "plugins"
     | "terminal"
     | "p4log"
     | "streamgraph"
     | "branchmappings"
   > =>
     page !== "settings" &&
+    page !== "plugins" &&
     page !== "terminal" &&
     page !== "p4log" &&
     page !== "streamgraph" &&

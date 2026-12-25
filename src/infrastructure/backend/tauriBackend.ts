@@ -240,4 +240,26 @@ export const tauriBackend: Backend = {
       "run_external_merge",
       { request },
     ),
+  listPlugins: () =>
+    invoke<import("../../shared/contracts").PluginOverview>("list_plugins"),
+  configurePlugin: (request) =>
+    invoke<import("../../shared/contracts").PluginOverview>(
+      "configure_plugin",
+      { request },
+    ),
+  loadPluginPanel: (request) =>
+    invoke<import("../../shared/contracts").LoadedPluginPanel>(
+      "load_plugin_panel",
+      { request },
+    ),
+  runPluginP4Readonly: (request) =>
+    invoke<import("../../shared/contracts").PluginP4ReadonlyResult>(
+      "run_plugin_p4_readonly",
+      { request },
+    ),
+  invokePluginBridge: (request) =>
+    invoke<import("../../shared/contracts").PluginBridgeResponse>(
+      "invoke_plugin_bridge",
+      { request },
+    ),
 };

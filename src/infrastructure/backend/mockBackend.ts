@@ -5042,7 +5042,471 @@ export const mockBackend: Backend = {
       "Browser Mock cannot launch P4Merge; no external process was started and no result was simulated.",
     );
   },
+  async listPlugins() {
+    return getMockPluginOverview();
+  },
+  async configurePlugin(request) {
+    if (request.action === "setEnabled" && request.pluginId) {
+      mockPluginState.enabled.set(request.pluginId, request.enabled ?? true);
+    } else if (request.action === "addDirectory" && request.directory?.trim()) {
+      const dir = request.directory.trim();
+      if (!mockPluginState.userDirectories.includes(dir)) {
+        mockPluginState.userDirectories.push(dir);
+      }
+    } else if (request.action === "removeDirectory" && request.directory) {
+      mockPluginState.userDirectories = mockPluginState.userDirectories.filter(
+        (item) => item !== request.directory,
+      );
+    } else if (
+      request.action === "setTeamRelativePath" &&
+      typeof request.relativePath === "string"
+    ) {
+      mockPluginState.teamRelativePath = request.relativePath.trim();
+    } else if (
+      request.action === "addMarketIndex" &&
+      request.indexUrl?.trim()
+    ) {
+      const url = request.indexUrl.trim();
+      if (!mockPluginState.marketIndexes.some((item) => item.url === url)) {
+        mockPluginState.marketIndexes.push({
+          url,
+          title: {
+            "zh-CN": "自定义插件索引源",
+            "en-US": "Custom Plugin Index",
+          },
+          description: {
+            "zh-CN": "已配置的第三方或项目组插件市场索引。",
+            "en-US": "Configured third-party or team plugin market index.",
+          },
+        });
+      }
+    } else if (request.action === "removeMarketIndex" && request.indexUrl) {
+      mockPluginState.marketIndexes = mockPluginState.marketIndexes.filter(
+        (item) => item.url !== request.indexUrl,
+      );
+    } else if (request.action === "installPlugin") {
+      const spec = (request.spec || request.directory || "").trim();
+      if (spec) {
+        if (!mockPluginState.userDirectories.includes(spec)) {
+          mockPluginState.userDirectories.push(spec);
+        }
+        const id = request.pluginId || "dev.p4deck.market.installed";
+        mockPluginState.installedFromMarket.set(id, {
+          id,
+          spec,
+          version: request.version || "2.3.0",
+        });
+        mockPluginState.enabled.set(id, true);
+      }
+    } else if (request.action === "uninstallPlugin" && request.pluginId) {
+      mockPluginState.installedFromMarket.delete(request.pluginId);
+      mockPluginState.enabled.delete(request.pluginId);
+    }
+    return getMockPluginOverview();
+  },
+  async loadPluginPanel(request) {
+    const overview = getMockPluginOverview();
+    const plugin = overview.plugins.find(
+      (item) => item.id === request.pluginId,
+    );
+    if (!plugin || !plugin.enabled) {
+      throw new Error(`Plugin '${request.pluginId}' is not enabled.`);
+    }
+    const panel = plugin.contributes.panels.find(
+      (item) => item.id === request.panelId,
+    );
+    if (!panel) {
+      throw new Error(
+        `Panel '${request.panelId}' not found in plugin '${request.pluginId}'.`,
+      );
+    }
+    const customHtml =
+      typeof window !== "undefined"
+        ? (window as { __P4DECK_TEST_PLUGIN_HTML__?: string })
+            .__P4DECK_TEST_PLUGIN_HTML__
+        : undefined;
+    return {
+      pluginId: plugin.id,
+      panelId: panel.id,
+      pluginName: plugin.name,
+      title: panel.title,
+      scope: panel.scope,
+      html: customHtml || MOCK_SAMPLE_PLUGIN_HTML,
+      permissions: [...plugin.permissions],
+      auth: plugin.auth,
+    };
+  },
+  async runPluginP4Readonly(request) {
+    const allowed = new Set([
+      "describe",
+      "changes",
+      "fstat",
+      "filelog",
+      "integrated",
+      "interchanges",
+      "streams",
+      "branches",
+      "where",
+      "files",
+      "print",
+      "fixes",
+      "jobs",
+      "info",
+    ]);
+    if (!allowed.has(request.subcommand)) {
+      throw new Error(
+        `Subcommand '${request.subcommand}' is not permitted in read-only plugin channel.`,
+      );
+    }
+    if (request.subcommand === "describe") {
+      const clArg = [...request.args]
+        .reverse()
+        .find((arg) => /^\d+$/.test(arg));
+      const changeId = clArg ? Number(clArg) : 12041;
+      const found = mockChanges.find((item) => item.id === changeId);
+      return {
+        subcommand: request.subcommand,
+        records: found
+          ? [
+              {
+                change: String(found.id),
+                user: found.user,
+                client: found.client,
+                time: String(
+                  Math.floor(Date.parse(found.time) / 1000) || 1700000000,
+                ),
+                desc: found.description,
+                status: found.status,
+              },
+            ]
+          : [],
+        warnings: [],
+        operationId: request.operationId ?? `mock-plugin-p4-${Date.now()}`,
+      };
+    }
+    return {
+      subcommand: request.subcommand,
+      records: [],
+      warnings: [],
+      operationId: request.operationId ?? `mock-plugin-p4-${Date.now()}`,
+    };
+  },
+  async invokePluginBridge(request) {
+    if (request.kind === "openAuth") {
+      return {
+        ok: true,
+        status: 200,
+        data: { opened: true, site: request.site ?? "ci.example.internal" },
+      };
+    }
+    if (request.kind === "siteBridge") {
+      return {
+        ok: true,
+        status: 200,
+        data: buildMockSiteBridgePayload(
+          request.site ?? "",
+          request.service ?? "",
+          request.method ?? "",
+          request.params,
+        ),
+      };
+    }
+    if (request.kind === "netFetch") {
+      return {
+        ok: true,
+        status: 200,
+        data: { simulated: true, url: request.url },
+      };
+    }
+    if (request.kind === "readPluginDetail") {
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          status: "found",
+          origin: "readme",
+          markdown:
+            "# Branch Pipeline Trace\n\nTrace changelist branch merge status, dashed rule forecasts, predecessor blockers, and smoke reports directly inside P4Deck.",
+        } satisfies import("../../shared/contracts").PluginDetailDocument,
+      };
+    }
+    if (request.kind === "searchMarket") {
+      const url =
+        request.indexUrl ||
+        mockPluginState.marketIndexes[0]?.url ||
+        "https://plugins.example.internal/index.json";
+      const q = (request.marketQuery?.text || "").trim().toLowerCase();
+      const cat = request.marketQuery?.category || null;
+      const allEntries: import("../../shared/contracts").MarketListingEntry[] =
+        [
+          {
+            id: "dev.p4deck.market.branch-trace",
+            name: "p4deck-plugin-branch-trace",
+            title: {
+              "zh-CN": "分支合并与门禁追踪器",
+              "en-US": "Branch Merge & Gate Tracer",
+            },
+            description: {
+              "zh-CN":
+                "追踪已提交 CL 在各目标分支的自动合并路径、虚线规则推演、前序阻塞链与自动化冒烟状态。",
+              "en-US":
+                "Trace submitted CL merge paths, dashed rule forecasts, predecessor wait chains, and smoke status.",
+            },
+            author: "@team-tools",
+            homepage: "https://ci.example.internal/trace",
+            repository: {
+              url: "https://git.example.internal/tools/p4deck-plugin-branch-trace",
+            },
+            metadata: {
+              category: "branch",
+              keywords: ["branch", "trace", "smoke", "merge"],
+              labels: ["verified"],
+            },
+            versions: [
+              {
+                version: "2.3.0",
+                publishTimestamp: 1766570000,
+                source: {
+                  type: "path",
+                  path: "plugins/p4deck-plugin-branch-trace",
+                },
+                installSpec: "plugins/p4deck-plugin-branch-trace",
+                compatible: true,
+              },
+            ],
+            defaultVersion: "2.3.0",
+            installation: mockPluginState.installedFromMarket.has(
+              "dev.p4deck.market.branch-trace",
+            )
+              ? {
+                  status: "installed",
+                  installedVersion: "2.3.0",
+                }
+              : {
+                  status: "not-installed",
+                },
+          },
+        ];
+      const filtered = allEntries.filter((entry) => {
+        if (cat && entry.metadata.category !== cat) return false;
+        if (!q) return true;
+        const hay = [
+          entry.name,
+          entry.author || "",
+          entry.title?.["zh-CN"] || "",
+          entry.title?.["en-US"] || "",
+          entry.description?.["zh-CN"] || "",
+          entry.description?.["en-US"] || "",
+          ...entry.metadata.keywords,
+        ]
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(q);
+      });
+      const result: import("../../shared/contracts").MarketSearchResult = {
+        url,
+        title: {
+          "zh-CN": "自定义插件索引源",
+          "en-US": "Custom Plugin Index",
+        },
+        description: {
+          "zh-CN": "项目组自定义插件市场索引",
+          "en-US": "Project team custom plugin market index",
+        },
+        metadata: {
+          categories: {
+            branch: {
+              title: { "zh-CN": "分支与流水线", "en-US": "Branch & CI" },
+            },
+            assets: {
+              title: { "zh-CN": "美术与资产", "en-US": "Art & Assets" },
+            },
+          },
+          labels: {
+            verified: {
+              title: { "zh-CN": "项目组维护", "en-US": "Verified" },
+            },
+          },
+          sortKeys: {},
+        },
+        fetchedAt: Date.now(),
+        entries: filtered,
+        total: filtered.length,
+        nextOffset: null,
+      };
+      return {
+        ok: true,
+        status: 200,
+        data: result,
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      data: { launched: true, toolId: request.toolId },
+    };
+  },
 };
+
+const mockPluginState = {
+  enabled: new Map<string, boolean>([["dev.p4deck.sample.trace", true]]),
+  userDirectories: [] as string[],
+  teamRelativePath: "Tools/P4DeckPlugins",
+  marketIndexes: [] as import("../../shared/contracts").MarketIndexSummary[],
+  installedFromMarket: new Map<
+    string,
+    { id: string; spec: string; version: string }
+  >(),
+};
+
+function getMockPluginOverview(): import("../../shared/contracts").PluginOverview {
+  const enabled =
+    mockPluginState.enabled.get("dev.p4deck.sample.trace") ?? true;
+  const extraPlugins: import("../../shared/contracts").PluginDescriptor[] = [
+    ...mockPluginState.installedFromMarket.values(),
+  ].map((item) => {
+    const isEnabled = mockPluginState.enabled.get(item.id) ?? true;
+    return {
+      id: item.id,
+      name: {
+        "zh-CN": "分支合并与门禁追踪器",
+        "en-US": "Branch Merge & Gate Tracer",
+      },
+      version: item.version,
+      author: "@team-tools",
+      description: {
+        "zh-CN":
+          "追踪已提交 CL 在各目标分支的自动合并路径、虚线规则推演、前序阻塞链与自动化冒烟状态。",
+        "en-US":
+          "Trace submitted CL merge paths, dashed rule forecasts, predecessor wait chains, and smoke status.",
+      },
+      source: "user",
+      directory: item.spec,
+      enabled: isEnabled,
+      activeForCurrentServer: isEnabled,
+      activation: { serverGlob: "*", streamGlob: "//*" },
+      permissions: ["context:read", "selection:read", "p4:read"],
+      contributes: {
+        panels: [
+          {
+            id: "trace",
+            title: {
+              "zh-CN": "分支合并追踪",
+              "en-US": "Branch Merge Trace",
+            },
+            entry: "./ui/index.html",
+            scope: "changelist",
+            singleton: true,
+          },
+        ],
+        contextMenus: [],
+        externalTools: [],
+      },
+      validationErrors: [],
+    };
+  });
+  return {
+    plugins: [
+      {
+        id: "dev.p4deck.sample.trace",
+        name: {
+          "zh-CN": "分支流水线追踪示例",
+          "en-US": "Branch Pipeline Trace Sample",
+        },
+        version: "1.0.0",
+        author: "P4Deck",
+        description: {
+          "zh-CN":
+            "示例扩展插件：追踪提交记录在各分支的自动合并状态、规则推演与门禁报告。",
+          "en-US":
+            "Sample extension plugin: trace changelist branch merge status, rule forecasts, and gate reports.",
+        },
+        source: "builtin",
+        directory: "plugins/sample-trace",
+        enabled,
+        activeForCurrentServer: enabled,
+        activation: {
+          serverGlob: "*",
+          streamGlob: "//*",
+        },
+        permissions: [
+          "context:read",
+          "selection:read",
+          "cache:read",
+          "p4:read",
+          "storage:local",
+          "siteBridge:https://ci.example.internal",
+        ],
+        auth: {
+          label: {
+            "zh-CN": "浏览器登录 / 更新内部平台会话",
+            "en-US": "Browser sign-in / refresh internal session",
+          },
+          urls: ["https://ci.example.internal/login"],
+        },
+        contributes: {
+          panels: [
+            {
+              id: "trace",
+              title: {
+                "zh-CN": "分支流水线追踪",
+                "en-US": "Branch Pipeline Trace",
+              },
+              entry: "./ui/index.html",
+              scope: "changelist",
+              singleton: true,
+            },
+          ],
+          contextMenus: [
+            {
+              id: "trace-submitted-cl",
+              slot: "submitted.changelist",
+              title: {
+                "zh-CN": "分支流水线追踪",
+                "en-US": "Branch Pipeline Trace",
+              },
+              panelId: "trace",
+            },
+          ],
+          externalTools: [],
+        },
+        validationErrors: [],
+      },
+      ...extraPlugins,
+    ],
+    userDirectories: [...mockPluginState.userDirectories],
+    teamRelativePath: mockPluginState.teamRelativePath,
+    marketIndexes: [...mockPluginState.marketIndexes],
+  };
+}
+
+function buildMockSiteBridgePayload(
+  site: string,
+  service: string,
+  method: string,
+  params: unknown,
+): unknown {
+  const cl =
+    typeof params === "object" && params !== null && "cl" in params
+      ? Number((params as { cl?: unknown }).cl) || 12041
+      : typeof params === "object" && params !== null && "changelist" in params
+        ? Math.abs(Number((params as { changelist?: unknown }).changelist)) ||
+          12041
+        : 12041;
+  return {
+    site,
+    service,
+    method,
+    submitCL: cl,
+    simulated: true,
+  };
+}
+
+const MOCK_SAMPLE_PLUGIN_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>Branch Pipeline Trace</title></head>
+<body><div id="plugin-root" data-plugin="dev.p4deck.sample.trace">Branch Pipeline Trace Sample</div></body>
+</html>`;
 
 async function confirmMockWorkflow(
   confirmation: import("../../shared/contracts").WorkflowConfirmation,

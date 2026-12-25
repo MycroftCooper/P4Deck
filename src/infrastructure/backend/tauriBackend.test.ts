@@ -529,3 +529,80 @@ it("routes read-only resolve stats through resolve_stats", async () => {
   expect(invoke).toHaveBeenCalledExactlyOnceWith("resolve_stats", { request });
   expect(stats.conflicts).toBe(3);
 });
+
+it("routes plugin discovery, configuration, panel loading, readonly P4, and site bridge IPC commands", async () => {
+  invoke.mockResolvedValueOnce({
+    plugins: [],
+    userDirectories: [],
+    teamRelativePath: "Tools/P4DeckPlugins",
+  });
+  await tauriBackend.listPlugins();
+  expect(invoke).toHaveBeenLastCalledWith("list_plugins");
+
+  const configRequest = {
+    action: "setEnabled" as const,
+    pluginId: "dev.p4deck.sample.trace",
+    enabled: false,
+  };
+  invoke.mockResolvedValueOnce({
+    plugins: [],
+    userDirectories: [],
+    teamRelativePath: "Tools/P4DeckPlugins",
+  });
+  await tauriBackend.configurePlugin(configRequest);
+  expect(invoke).toHaveBeenLastCalledWith("configure_plugin", {
+    request: configRequest,
+  });
+
+  const panelRequest = {
+    pluginId: "dev.p4deck.sample.trace",
+    panelId: "trace",
+  };
+  invoke.mockResolvedValueOnce({
+    pluginId: panelRequest.pluginId,
+    panelId: panelRequest.panelId,
+    pluginName: { "zh-CN": "分支追踪", "en-US": "Branch Trace" },
+    title: { "zh-CN": "分支追踪", "en-US": "Branch Trace" },
+    scope: "changelist",
+    html: "<!doctype html><html><head></head><body></body></html>",
+    permissions: ["p4:read"],
+  });
+  await tauriBackend.loadPluginPanel(panelRequest);
+  expect(invoke).toHaveBeenLastCalledWith("load_plugin_panel", {
+    request: panelRequest,
+  });
+
+  const p4Request = {
+    pluginId: "dev.p4deck.sample.trace",
+    subcommand: "describe",
+    args: ["-s", "12041"],
+  };
+  invoke.mockResolvedValueOnce({
+    subcommand: "describe",
+    records: [{ change: "12041" }],
+    warnings: [],
+    operationId: "op-plugin-1",
+  });
+  await tauriBackend.runPluginP4Readonly(p4Request);
+  expect(invoke).toHaveBeenLastCalledWith("run_plugin_p4_readonly", {
+    request: p4Request,
+  });
+
+  const bridgeRequest = {
+    pluginId: "dev.p4deck.sample.trace",
+    kind: "siteBridge" as const,
+    site: "https://ci.example.internal",
+    service: "pipeline",
+    method: "trace",
+    params: { cl: 12041 },
+  };
+  invoke.mockResolvedValueOnce({
+    ok: true,
+    status: 200,
+    data: { submitCL: 12041 },
+  });
+  await tauriBackend.invokePluginBridge(bridgeRequest);
+  expect(invoke).toHaveBeenLastCalledWith("invoke_plugin_bridge", {
+    request: bridgeRequest,
+  });
+});

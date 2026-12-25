@@ -556,6 +556,7 @@ function ConnectedApp({
                       />
                     }
                     settingsActive={route === "settings"}
+                    pluginsActive={route === "plugins"}
                     zh={zh}
                     runtime={runtime}
                     connectionKey={connectionKey}

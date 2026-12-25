@@ -318,6 +318,7 @@ fn panel_window_kind(page: &str) -> Result<&str, String> {
         "revgraph",
         "settings",
         "preview",
+        "plugins",
     ]
     .contains(&kind)
     {
@@ -4189,6 +4190,52 @@ pub async fn check_server_status(
         .runner
         .manual_server_check(expected_scope, request_id)
         .await)
+}
+
+#[tauri::command]
+pub fn list_plugins(
+    _admission: crate::close_guard::Admission,
+    state: State<'_, AppState>,
+) -> Result<crate::app::plugin_service::PluginOverview, String> {
+    state.plugins.list_plugins()
+}
+
+#[tauri::command]
+pub fn configure_plugin(
+    _admission: crate::close_guard::Admission,
+    request: crate::app::plugin_service::ConfigurePluginRequest,
+    state: State<'_, AppState>,
+) -> Result<crate::app::plugin_service::PluginOverview, String> {
+    state.plugins.configure_plugin(request)
+}
+
+#[tauri::command]
+pub fn load_plugin_panel(
+    _admission: crate::close_guard::Admission,
+    request: crate::app::plugin_service::LoadPluginPanelRequest,
+    state: State<'_, AppState>,
+) -> Result<crate::app::plugin_service::LoadedPluginPanel, String> {
+    state.plugins.load_plugin_panel(request)
+}
+
+#[tauri::command]
+pub async fn run_plugin_p4_readonly(
+    _admission: crate::close_guard::Admission,
+    request: crate::app::plugin_service::PluginP4ReadonlyRequest,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<crate::app::plugin_service::PluginP4ReadonlyResult, String> {
+    state.plugins.run_plugin_p4_readonly(request, Some(&app)).await
+}
+
+#[tauri::command]
+pub async fn invoke_plugin_bridge(
+    _admission: crate::close_guard::Admission,
+    request: crate::app::plugin_service::PluginBridgeRequest,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<crate::app::plugin_service::PluginBridgeResponse, String> {
+    Ok(state.plugins.invoke_plugin_bridge(request, Some(&app)).await)
 }
 
 async fn confirm_connection_spec_create(

@@ -32,6 +32,7 @@ import { useRecordSelection } from "../../../app/context-menu/useRecordSelection
 import { useMenuEnvironment } from "../../../app/context-menu/environment";
 import { swarmMenuAction } from "../../swarm/SwarmAction";
 import { PageHeaderActionsContext } from "../../../app/docking/chrome";
+import type { ChangelistPluginAction } from "../../plugins/usePlugins";
 type Copy = (typeof messages)[keyof typeof messages];
 
 interface Props {
@@ -44,6 +45,13 @@ interface Props {
   queryControls: ReactNode;
   resultSummary?: ReactNode;
   pageActions?: ReactNode;
+  sidePanel?: ReactNode;
+  pluginActions?: ChangelistPluginAction[];
+  onOpenPluginPanel?(
+    pluginId: string,
+    panelId: string,
+    change: ChangelistSummary,
+  ): void;
   hiddenMergeCount: number;
   hasMore: boolean;
   partial: boolean;
@@ -183,6 +191,8 @@ export function ChangelistPage(props: Props) {
           .reduce((height, change) => height + rowHeight(change.id), 0),
         lane: 0,
       }));
+  const effectivePluginActions: ChangelistPluginAction[] =
+    props.pluginActions ?? [];
   const changeMenu = (change: ChangelistSummary) =>
     menu(
       selection.targets(change).length > 1
@@ -238,6 +248,21 @@ export function ChangelistPage(props: Props) {
           selection.context(change);
           props.onSelectedChange(change.id);
         },
+        extraItems:
+          change.status === "submitted"
+            ? effectivePluginActions.map((pluginAction) => ({
+                id: `plugin:${pluginAction.pluginId}:${pluginAction.panelId}`,
+                label: pluginAction.label,
+                run: () => {
+                  props.onSelectedChange(change.id);
+                  props.onOpenPluginPanel?.(
+                    pluginAction.pluginId,
+                    pluginAction.panelId,
+                    change,
+                  );
+                },
+              }))
+            : undefined,
       },
     );
 
@@ -289,7 +314,11 @@ export function ChangelistPage(props: Props) {
 
       <section
         className="cl-layout"
-        style={{ gridTemplateColumns: "minmax(0, 1fr)" }}
+        style={{
+          gridTemplateColumns: props.sidePanel
+            ? "minmax(0, 1fr) minmax(380px, 46%)"
+            : "minmax(0, 1fr)",
+        }}
       >
         <div className="cl-panel">
           <div
@@ -543,6 +572,7 @@ export function ChangelistPage(props: Props) {
             ) : null}
           </footer>
         </div>
+        {props.sidePanel}
       </section>
     </section>
   );

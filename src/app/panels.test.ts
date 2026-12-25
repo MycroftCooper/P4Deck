@@ -37,6 +37,7 @@ describe("workspace panels", () => {
       "terminal",
       "p4log",
       "settings",
+      "plugins",
     ] as const)
       expect(isMultiPage(page)).toBe(false);
     for (const page of [
