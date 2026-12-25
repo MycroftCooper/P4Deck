@@ -33,6 +33,8 @@ Terminal / P4 Log 的入口、快捷键、dock/浮窗恢复、连接代次与安
 
 Profile 级 Swarm 设置、支持 URL 矩阵、安全打开边界与限制见 [Swarm 基础链接](Coder/Swarm基础链接.md)。
 
+扩展插件目录结构、`package.json#p4deck` 清单规范、`window.p4deck` SDK、沙箱通信协议以及自定义插件市场（`MarketIndex format: 1` `index.json`）接入方式见 [插件开发与市场接入指南](Coder/插件开发与市场接入指南.md) 与 [预研：插件平台架构与任务拆分](PM/预研-插件平台架构与任务拆分.md)。
+
 Resolve 内的 Base/Theirs/Yours/Result 编辑、CAS 保存、原子备份与显式 resolve 复核见 [手工文本三方合并工作流](Designer/手工文本合并工作流.md)。
 
 Diff 与冲突合并工具的重做预研（现成库/合并引擎/外部工具边界、三套方案与待实测项）见 [预研：Diff 与合并工具重做](PM/预研-Diff与合并工具重做.md)；该文保留当时的选型结论，与 `UI-08`/`CL-03-R01` 关联；当前实现及剩余范围应结合 ATK 对账证据复核。
